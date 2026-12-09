@@ -431,6 +431,10 @@ authorization later is a common source of data leaks).
   questions used it and named both causes.
 - **Found in that run:** month-name dates ("June 30") read as figures, and an outliers result
   that showed 20 of 21 rows without saying so, which gave a wrong range (both fixed).
+- **Found in the 2026-12-09 audit** (every screen in Chromium, Firefox and WebKit, both themes,
+  with axe; the backend on Linux): after a memory error the sandbox sometimes sent the next
+  query to a dying engine process (now replaced at once); "missing" cells and placeholders
+  were below WCAG AA contrast (fixed).
 - **Checkpoint questions:**
   1. Why does "$280,000" pass for 280,355.87 but "$281,000" fail, and when is a relative
      tolerance the right choice instead?
@@ -444,8 +448,9 @@ authorization later is a common source of data leaks).
 - Three full agent-mode runs measured `gemini-3.5-flash-lite`; see EVALUATION.md. Still to do:
   one with `gemini-3.8-flash` when it is not overloaded, and a try of the app by hand.
 - A server and domain, to deploy with the production overlay and run `scripts/smoke_test.sh`.
-- Dependabot, as of 2026-11-26: #7, #17, #18 and the Anthropic SDK 2.x of #11 are applied on
-  `main` (one test now expects SDK 2.x's bearer-token header). Two stay open on purpose:
-  **#10, DuckDB 2.0**, needs about 3 GB of address space just to start on Linux (1.5.6 needs
-  1 GB), above the sandbox's 2 GB cap, so taking it means deciding to raise that limit; **#3,
-  ESLint 10**, runs, but `eslint-plugin-react`, `-jsx-a11y` and `-import` don't support it yet.
+- Dependabot, as of 2026-12-09: #21, #22, #25, #26 and #27 are applied on `main` (#27's
+  FastAPI release marks the upload field `format: binary`, so the API contract was
+  regenerated). Two stay open on purpose: **#24, DuckDB 2.0.1**, needs about 3 GB of address
+  space just to start on Linux (1.5.6 needs 1 GB), above the sandbox's 2 GB cap, and its
+  end-to-end job fails in CI, so taking it means deciding to raise that limit; **#20, ESLint
+  10**, runs, but `eslint-plugin-react`, `-jsx-a11y` and `-import` still don't support it.
