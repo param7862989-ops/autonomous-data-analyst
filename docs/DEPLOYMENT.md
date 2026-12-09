@@ -83,10 +83,51 @@ work, which suits a single VM better than serverless platforms.
 - **Secrets.** Only in `.env` on the server (not in images, Compose files or Git). Rotate the
   LLM key in Google AI Studio (or the Anthropic console) and restart the backend.
 
-## Railway (a demo without a server to manage)
+## Hugging Face Spaces (a free demo)
 
-Railway builds each service from this repository's Dockerfiles and adds HTTPS, a managed
-PostgreSQL and a volume. One project holds four pieces:
+A free CPU Space (2 vCPUs, 16 GB of RAM) runs the whole app in one container:
+[`deploy/huggingface/Dockerfile`](../deploy/huggingface/Dockerfile) clones this repository from
+GitHub, builds the website and the API, and
+[`start.sh`](../deploy/huggingface/start.sh) starts PostgreSQL, the API and the website. Only
+the website's port is reachable: PostgreSQL listens on a Unix socket and the API on
+127.0.0.1.
+
+What a free Space means for the demo:
+
+* **Data resets** whenever the container restarts (a rebuild, or waking up). Fine for showing
+  the app; don't keep anything there you need.
+* It **sleeps after 48 hours** without visitors and wakes on the next visit, which takes a
+  minute or two.
+* It is **public**: anyone with the link can sign up. Analyses use your Gemini key, so use a key
+  from a free-tier Google project: then a busy day can only exhaust the free quota, never create
+  a bill. Per-user limits (30 analyses an hour) still apply.
+
+Steps:
+
+1. Push this repository to GitHub (the Space builds from `main`).
+2. On huggingface.co: *New Space*. Any name; **SDK: Docker**, template **Blank**, hardware
+   **CPU basic (free)**, visibility **Public**.
+3. In the Space's *Files* tab: *Add file*, *Upload files*, and upload
+   `deploy/huggingface/Dockerfile` and `deploy/huggingface/README.md` (it replaces the Space's
+   README; its header tells Hugging Face to use port 7860). Commit.
+4. *Settings*, *Variables and secrets*, *New secret*: `GEMINI_API_KEY` with your key. Optional
+   variables: `LLM_MODEL` (default `gemini-3.5-flash-lite`).
+5. The first build takes about 10 minutes (*Logs* shows progress). Then open the app at its
+   direct address, `https://<owner>-<space-name>.hf.space` (also under *Embed this Space*).
+   Use that link, not the huggingface.co page: browsers block the sign-in cookie inside that
+   page's frame.
+6. Check it from your machine:
+
+   ```bash
+   ./scripts/smoke_test.sh https://<owner>-<space-name>.hf.space
+   ```
+
+To deploy a newer version, push to GitHub, then *Settings*, *Factory rebuild* on the Space.
+
+## Railway (paid, about $5 a month)
+
+For an always-on demo whose data persists, Railway builds each service from this repository's
+Dockerfiles and adds HTTPS, a managed PostgreSQL and a volume. One project holds four pieces:
 
 ```mermaid
 flowchart LR
@@ -165,7 +206,8 @@ every push to `main`; the backend runs its database migrations on start.
 | Option | Fit | Notes |
 |---|---|---|
 | Single VM + Compose (above) | Best | Cheapest predictable cost; you manage OS updates and backups |
-| Railway (above) | Easiest for a demo | No server to manage; about $5 a month; root-owned volume needs `RAILWAY_RUN_UID=0` |
+| Hugging Face Spaces (above) | Free demo | One container, 2 vCPUs and 16 GB; data resets on restart; sleeps after 48 h idle |
+| Railway (above) | Paid demo | No server to manage; about $5 a month; data persists; root-owned volume needs `RAILWAY_RUN_UID=0` |
 | Render / Fly.io | Workable | The same two images plus managed PostgreSQL; the backend needs a **persistent volume** for `/data/storage` (a paid add-on on these platforms) and must stay a single instance |
 | Vercel (frontend) + VM (backend) | Not recommended | Next.js rewrites would cross sites; the frontend must be built with the backend's public URL, and per-IP rate limits would see Vercel's addresses |
 

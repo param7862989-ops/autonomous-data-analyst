@@ -149,9 +149,10 @@ table, now fixed) and one hypothesis the data contradicts. See [docs/EVALUATION.
 
 ## Deployment
 
-A production Compose overlay adds Caddy for automatic TLS; the recommended target is one small
-VM. Images build and the stack is smoke-tested in CI, but **no public deployment exists yet**.
-See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md), including which services cost money.
+A free demo runs on Hugging Face Spaces as one container (website, API and PostgreSQL); a
+production Compose overlay adds Caddy for automatic TLS on one small VM, and Railway is a paid
+middle ground. Images build and the stack is smoke-tested in CI, but **no public deployment
+exists yet**. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md), including which services cost money.
 
 ## Security
 
