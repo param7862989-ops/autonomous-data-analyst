@@ -37,4 +37,6 @@ HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=5 \
 # more containers only after moving those to shared infrastructure (see KNOWN_LIMITATIONS).
 # FORWARDED_ALLOW_IPS lists proxies whose X-Forwarded-For is trusted (the frontend/edge).
 # Live-update streams stay open while an analysis runs; do not let them hold up a restart.
-CMD ["sh", "-c", "alembic upgrade head && exec uvicorn app.asgi:app --host 0.0.0.0 --port 8000 --workers 1 --proxy-headers --forwarded-allow-ips \"$FORWARDED_ALLOW_IPS\" --no-server-header --timeout-graceful-shutdown 10"]
+# UVICORN_HOST=:: listens on every address, IPv6 and IPv4, for platforms whose private network
+# is IPv6 (Railway). It becomes an empty host: uvicorn's own "::" would accept IPv6 only.
+CMD ["sh", "-c", "host=\"${UVICORN_HOST:-0.0.0.0}\"; if [ \"$host\" = '::' ]; then host=''; fi; alembic upgrade head && exec uvicorn app.asgi:app --host \"$host\" --port 8000 --workers 1 --proxy-headers --forwarded-allow-ips \"$FORWARDED_ALLOW_IPS\" --no-server-header --timeout-graceful-shutdown 10"]
