@@ -5,7 +5,9 @@ results, for one). So the engine used for model-driven analysis runs in a child 
 
 * on Linux the child's address space is capped with ``RLIMIT_AS``: an allocation beyond it fails
   inside DuckDB with an out-of-memory error instead of exhausting the server (measured: a
-  string-amplifying query raises ``OutOfMemoryException`` and the child keeps working);
+  string-amplifying query raises ``OutOfMemoryException``). The child reports it and is then
+  replaced: after an allocation failure it can be half-broken or about to exit, and on Linux
+  the next query sometimes reached a dead process;
 * if a query does not return within its timeout plus a grace period, the child is killed and a
   fresh one is started for the next query;
 * if the child dies, the query fails with a clear error and the next query restarts it.
@@ -177,6 +179,10 @@ class IsolatedEngine:
                 logger.warning("Analytics engine process died during a query")
                 self._kill()
                 raise ResourceLimitError() from exc
+            if status == "error" and (payload is None or payload[1] == "query_resources"):
+                # Out of memory: don't trust this child with another query.
+                logger.warning("Analytics engine ran out of memory; replacing it")
+                self._kill()
         if status == "ok":
             return TableResult.model_validate(payload)
         if payload is None:
