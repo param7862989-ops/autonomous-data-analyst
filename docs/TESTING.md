@@ -16,7 +16,7 @@ provider that implements the same interface.
 
 ```bash
 export TEST_DATABASE_URL=postgresql+psycopg://user:password@localhost:5432/ada_test
-uv run pytest            # ~395 tests
+uv run pytest            # ~435 tests
 uv run pytest -k sql_guard
 ```
 
@@ -30,7 +30,7 @@ truncate every table after each test. Without `TEST_DATABASE_URL` they are skipp
 | `test_ingest.py`, `test_inference.py`, `test_profiling.py`, `test_storage.py` | Empty, malformed, ragged, binary, oversized, multi-sheet, macro-enabled, zip-bomb and encrypted files; encodings and delimiters; type inference; profile statistics against pandas; storage keys and path traversal |
 | `test_datasets_api.py` | Upload flows, sheet selection, pagination, deletion, quotas, body limits, **cross-user isolation** |
 | `test_sql_guard.py`, `test_engine.py` | 74 allowed and rejected queries (DDL/DML, string amplification, CTE scope smuggling, file and network table functions, other tables, qualified names, recursive CTEs, piggybacked statements); the sandbox refusing escapes even without the guard; timeouts; row caps |
-| `test_isolation.py` | The engine in its child process: same results as in-process, typed errors across the process boundary, a killed child restarts, a hung query is killed, secrets scrubbed, and (Linux only, so in CI and WSL, skipped on Windows and macOS) the memory cap stops a string-amplifying query at the production default |
+| `test_isolation.py` | The engine in its child process: same results as in-process, typed errors across the process boundary, a killed child restarts, a hung query is killed, an engine that ran out of memory is replaced before the next query, secrets scrubbed, and (Linux only, so in CI and WSL, skipped on Windows and macOS) the memory cap stops a string-amplifying query at the production default |
 | `test_operations.py`, `test_charts.py` | Every analytical operation compared with an independent pandas computation; values are bound, not interpolated; chart data equals result data |
 | `test_anthropic_provider.py`, `test_gemini_provider.py` | The real Anthropic and Google GenAI SDKs through a mock HTTP transport: request shape, tool-call parsing, replay (including Gemini thought signatures), structured output, refusal/safety blocks, truncation, 400/401/403/404/429/5xx, timeouts; provider selection from settings |
 | `test_agent.py`, `test_grounding.py` | Workflow routing, unanswerable questions, invalid tool input, rejected SQL, iteration/tool/deadline limits, cancellation, model failures, retry of malformed structured and tool replies, grounding retry and persistent-failure reporting |
@@ -43,7 +43,7 @@ truncate every table after each test. Without `TEST_DATABASE_URL` they are skipp
 ## Frontend (`cd frontend`)
 
 ```bash
-npm test                 # Vitest, 106 tests
+npm test                 # Vitest, 108 tests
 npm run lint && npm run typecheck
 ```
 

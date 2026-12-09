@@ -126,7 +126,7 @@ export TEST_DATABASE_URL=postgresql+psycopg://user:password@localhost:5432/ada_t
 ./scripts/check.sh       # backend lint/types/tests, tool-mode evals, API contract, frontend lint/types/tests/build
 ```
 
-About 395 backend tests (against real PostgreSQL), 106 frontend tests, a Playwright
+About 435 backend tests (against real PostgreSQL), 108 frontend tests, a Playwright
 end-to-end suite, the evaluation suite and a Docker smoke test all run in CI on every push, with
 no paid API calls. Highlights: 74 SQL-injection and sandbox-escape cases; every analytical
 operation checked against independent pandas computations; cross-user isolation on every
