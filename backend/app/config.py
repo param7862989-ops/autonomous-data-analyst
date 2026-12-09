@@ -124,6 +124,17 @@ class Settings(BaseSettings):
     event_stream_keepalive_seconds: float = Field(default=15.0, ge=1, le=120)
     analyses_per_user_per_hour: int = Field(default=30, ge=1)
 
+    @field_validator("database_url", mode="before")
+    @classmethod
+    def _use_psycopg_driver(cls, value: object) -> object:
+        # Hosted Postgres services hand out postgresql:// (or postgres://) URLs; SQLAlchemy would
+        # read those as the psycopg2 driver, which is not installed.
+        if isinstance(value, str):
+            for prefix in ("postgresql://", "postgres://"):
+                if value.startswith(prefix):
+                    return "postgresql+psycopg://" + value[len(prefix) :]
+        return value
+
     @field_validator("allowed_origins", mode="before")
     @classmethod
     def _split_origins(cls, value: object) -> object:
