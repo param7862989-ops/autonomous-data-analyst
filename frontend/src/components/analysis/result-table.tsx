@@ -70,7 +70,7 @@ export function ResultTable({ result, compact = false }: { result: StoredResult;
                     )}
                     title={value === null ? "Missing" : String(value)}
                   >
-                    {value === null ? <span className="text-slate/60">—</span> : formatCell(value)}
+                    {value === null ? <span className="text-slate" title="No value">—</span> : formatCell(value)}
                   </td>
                 ))}
               </tr>

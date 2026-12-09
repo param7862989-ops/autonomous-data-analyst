@@ -49,7 +49,7 @@ export const QuestionComposer = forwardRef<
             }
           }}
           placeholder="Ask about this dataset, e.g. Which region grew fastest last year?"
-          className="max-h-48 min-h-11 flex-1 resize-y bg-transparent px-2 py-1.5 text-[15px] outline-none placeholder:text-slate/70"
+          className="max-h-48 min-h-11 flex-1 resize-y bg-transparent px-2 py-1.5 text-[15px] outline-none placeholder:text-slate"
           aria-describedby={`${id}-hint`}
           disabled={Boolean(disabledReason)}
         />

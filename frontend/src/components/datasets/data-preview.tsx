@@ -106,7 +106,7 @@ export function DataPreview({ datasetId, columns }: { datasetId: string; columns
                       className={`max-w-72 truncate whitespace-nowrap px-3 py-1.5 ${numeric.has(column) ? "tabular text-right" : ""}`}
                       title={value === null ? "Missing" : String(value)}
                     >
-                      {value === null ? <span className="text-slate/60">missing</span> : formatCell(value)}
+                      {value === null ? <span className="text-slate italic">missing</span> : formatCell(value)}
                     </td>
                   );
                 })}
