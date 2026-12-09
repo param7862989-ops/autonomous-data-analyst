@@ -293,6 +293,7 @@
           "file": {
             "contentMediaType": "application/octet-stream",
             "description": "A .csv or .xlsx file",
+            "format": "binary",
             "title": "File",
             "type": "string"
           },
