@@ -83,12 +83,90 @@ work, which suits a single VM better than serverless platforms.
 - **Secrets.** Only in `.env` on the server (not in images, Compose files or Git). Rotate the
   LLM key in Google AI Studio (or the Anthropic console) and restart the backend.
 
+## Railway (a demo without a server to manage)
+
+Railway builds each service from this repository's Dockerfiles and adds HTTPS, a managed
+PostgreSQL and a volume. One project holds four pieces:
+
+```mermaid
+flowchart LR
+    U[Browser] -- HTTPS --> F[frontend<br/>public domain]
+    F -- /api/* over the private network --> B[backend<br/>no public domain]
+    B --> P[(Postgres)]
+    B --> V[(volume /data/storage)]
+```
+
+Cost: Railway's trial credit, then the Hobby plan (about $5 a month for a small, mostly idle
+demo; usage-based). Set a usage limit in the workspace's billing settings.
+
+1. **Create the project.** In Railway: *New Project*, *Deploy from GitHub repo*, pick this
+   repository. Railway creates a service from the repository root: open its *Settings*, rename
+   it `backend`, and set *Root Directory* to `/backend` (it then builds `backend/Dockerfile`).
+2. **Add the database.** *Create*, *Database*, *PostgreSQL*. Its service is named `Postgres`.
+3. **Add the frontend.** *Create*, *GitHub Repo*, the same repository again. Rename it
+   `frontend` and set *Root Directory* to `/frontend`. In *Settings*, *Networking*, *Generate
+   Domain* (target port 3000). This is the address you share.
+4. **Give the backend a volume.** Right-click the backend service, *Attach volume*, mount path
+   `/data/storage`. Uploaded files live there.
+5. **Set the backend's variables** (*Variables*, *Raw Editor*):
+
+   ```env
+   DATABASE_URL=${{Postgres.DATABASE_URL}}
+   ALLOWED_ORIGINS=https://${{frontend.RAILWAY_PUBLIC_DOMAIN}}
+   UVICORN_HOST=::
+   RAILWAY_RUN_UID=0
+   GEMINI_API_KEY=your-key
+   LLM_MODEL=gemini-3.5-flash-lite
+   REGISTRATIONS_PER_IP_PER_HOUR=200
+   LOGIN_ATTEMPTS_PER_IP_PER_MINUTE=200
+   ENABLE_API_DOCS=false
+   ```
+
+   * `DATABASE_URL`: Railway's `postgresql://` form is accepted; the app switches it to the
+     psycopg driver.
+   * `UVICORN_HOST=::` makes the backend listen on IPv6 and IPv4. Railway's private network is
+     IPv6 in older projects, and IPv4 elsewhere.
+   * `RAILWAY_RUN_UID=0`: Railway mounts volumes owned by root, and the image runs as a non-root
+     user, which could not write to it. This runs the container as root instead. The analysis
+     sandbox keeps its own protections (separate process, secrets removed from its environment,
+     no file or network access in DuckDB, a memory cap). If you skip it, readiness reports
+     *File storage: unavailable* and uploads fail.
+   * The per-IP limits are raised because every request reaches the backend through the
+     frontend, so all visitors share one address (see *Architecture in production*). Per-account
+     login limits and per-user upload and analysis limits still apply.
+   * Use a Gemini key from a free-tier project: a public demo can then never create a bill, only
+     hit the free quota.
+6. **Set the frontend's variable** (it is passed to `docker build`, because Next.js fixes the
+   rewrite target at build time):
+
+   ```env
+   BACKEND_INTERNAL_URL=http://${{backend.RAILWAY_PRIVATE_DOMAIN}}:8000
+   PORT=3000
+   ```
+
+   `PORT=3000` keeps the server on the port the domain from step 3 points at.
+
+7. **Health check** (optional): backend *Settings*, *Deploy*, health check path `/api/health`.
+8. **Deploy** both services, then check from your machine:
+
+   ```bash
+   ./scripts/smoke_test.sh https://<your-frontend-domain>
+   ```
+
+   It signs up a throwaway account, uploads the sample dataset and, with a key set, asks one
+   question and waits for the answer.
+
+Keep both services at **one replica**: the rate limiter, live updates and the analysis thread
+pool live in the backend process (see KNOWN_LIMITATIONS). Railway redeploys both services on
+every push to `main`; the backend runs its database migrations on start.
+
 ## Alternatives
 
 | Option | Fit | Notes |
 |---|---|---|
 | Single VM + Compose (above) | Best | Cheapest predictable cost; you manage OS updates and backups |
-| Render / Railway / Fly.io | Workable | Run the two images as services plus managed PostgreSQL; the backend needs a **persistent volume** for `/data/storage` (a paid add-on on these platforms) and must stay a single instance |
+| Railway (above) | Easiest for a demo | No server to manage; about $5 a month; root-owned volume needs `RAILWAY_RUN_UID=0` |
+| Render / Fly.io | Workable | The same two images plus managed PostgreSQL; the backend needs a **persistent volume** for `/data/storage` (a paid add-on on these platforms) and must stay a single instance |
 | Vercel (frontend) + VM (backend) | Not recommended | Next.js rewrites would cross sites; the frontend must be built with the backend's public URL, and per-IP rate limits would see Vercel's addresses |
 
 ## Costs that can be incurred
