@@ -92,9 +92,58 @@ def test_memory_cap_stops_string_amplification(parquet: Path) -> None:
     # smaller cap would stop the engine from starting at all.
     cap = Settings.model_fields["analytics_process_memory_bytes"].default
     with IsolatedEngine(parquet, EngineLimits(), address_space_bytes=cap) as engine:
+        first = engine._process
         with pytest.raises(ResourceLimitError):
             engine.execute("SELECT SUM(LENGTH(REPEAT(product, 1000000))) FROM data")
         assert engine.count_rows() == 50_000
+        assert engine._process is not first, "an engine that ran out of memory is not reused"
+
+
+class _FakeChild:
+    """Stands in for the engine process and its pipe: replies with one canned message."""
+
+    def __init__(self, reply: tuple[str, object]) -> None:
+        self.reply = reply
+        self.killed = False
+
+    def is_alive(self) -> bool:
+        return not self.killed
+
+    def kill(self) -> None:
+        self.killed = True
+
+    def join(self, timeout: float | None = None) -> None:
+        pass
+
+    def send(self, message: object) -> None:
+        pass
+
+    def poll(self, timeout: float | None = None) -> bool:
+        return True
+
+    def recv(self) -> tuple[str, object]:
+        return self.reply
+
+    def close(self) -> None:
+        pass
+
+
+@pytest.mark.parametrize(
+    "reply", [("error", None), ("error", ("Out of memory", "query_resources"))]
+)
+def test_an_engine_that_ran_out_of_memory_is_replaced(
+    parquet: Path, reply: tuple[str, object]
+) -> None:
+    # After an allocation failure the child may be half-broken or about to exit, so the next
+    # query must not reach it (seen on Linux: the follow-up query hit a dead process).
+    with IsolatedEngine(parquet, EngineLimits(), address_space_bytes=None) as engine:
+        engine._kill()
+        fake = _FakeChild(reply)
+        engine._process, engine._connection = fake, fake
+        with pytest.raises(ResourceLimitError):
+            engine.execute("SELECT 1")
+        assert fake.killed
+        assert engine.count_rows() == 50_000  # a fresh child answers
 
 
 def test_the_default_cap_never_stops_the_engine_from_starting(parquet: Path) -> None:
