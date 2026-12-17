@@ -200,3 +200,18 @@ def test_figures_rounded_as_written_pass(text: str) -> None:
 )
 def test_figures_wrong_at_the_precision_written_are_flagged(text: str, bad: str) -> None:
     assert check_answer(answer(text), [JUNE], []).unverified_numbers == [bad]
+
+
+def test_only_rows_the_model_was_shown_can_support_a_figure() -> None:
+    # Against 1,000 rows almost any figure matches something; the model saw the first 30.
+    table = TableResult(
+        columns=[ResultColumn(name=n, type="VARCHAR") for n in ("product", "revenue")],
+        rows=[[f"Product {i}", 1000.0 + i] for i in range(1000)],
+        row_count=1000,
+        truncated=False,
+    )
+    long_result = RESULT.model_copy(update={"table": table, "summary": {"total": 1499500}})
+    shown = answer("Product 29 made $1,029 of the $1,499,500 total.")
+    assert check_answer(shown, [long_result], []).passed
+    unseen = check_answer(answer("The best product made $1,900."), [long_result], [])
+    assert unseen.unverified_numbers == ["$1,900"]

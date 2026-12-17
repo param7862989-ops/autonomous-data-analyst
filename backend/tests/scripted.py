@@ -78,7 +78,7 @@ def _tool_step(call: Call) -> AssistantTurn:
 
 def _answer(call: Call) -> dict[str, Any]:
     prompt = call.messages[0].text  # type: ignore[union-attr]
-    blocks = [line for line in prompt.splitlines() if line.startswith('{"id": "r')]
+    blocks = [line for line in prompt.splitlines() if line.startswith('{"result_id": "r')]
     result = json.loads(blocks[0]) if blocks else None
     if result is None:
         return {
@@ -101,7 +101,7 @@ def _answer(call: Call) -> dict[str, Any]:
                 "statement": f"{worst[0]} revenue fell by ${abs(worst[3]):,.0f}, the largest "
                 "drop of any region.",
                 "kind": "fact",
-                "evidence": [result["id"]],
+                "evidence": [result["result_id"]],
             },
             {
                 "statement": f"A smaller order volume in {worst[0]} may explain the drop; order "
