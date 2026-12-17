@@ -88,9 +88,9 @@ def login(
         limit=settings.login_attempts_per_ip_per_minute,
         window_seconds=60,
     )
-    # Only failures count against the account, so a legitimate user is never locked out by
-    # their own successful sign-ins.
-    limiter.check(
+    # Counted before the slow password check, so guesses sent together cannot all get past the
+    # limit, and taken back on success, so nobody is locked out by their own sign-ins.
+    limiter.hit(
         "login:account",
         account_key,
         limit=settings.login_attempts_per_account_per_15_minutes,
@@ -98,8 +98,8 @@ def login(
     )
     user = service.authenticate(db, email=body.email, password=body.password)
     if user is None:
-        limiter.record("login:account", account_key, window_seconds=900)
         raise AuthenticationError("Incorrect email or password.", code="invalid_credentials")
+    limiter.undo("login:account", account_key)
 
     # Rotate: a pre-existing session cookie on this browser is revoked (prevents fixation).
     previous = request.cookies.get(settings.session_cookie_name)
