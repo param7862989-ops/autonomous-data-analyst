@@ -149,7 +149,9 @@ class Filter(BaseModel):
         default=None,
         description=(
             "Comparison value. A list for 'in'/'not_in', a [low, high] pair for 'between', "
-            "omitted for 'is_null'/'not_null'. Dates as ISO strings (YYYY-MM-DD)."
+            "omitted for 'is_null'/'not_null'. Dates as ISO strings (YYYY-MM-DD); a date "
+            "without a time covers its whole day. 'ne' and 'not_in' keep rows where the column "
+            "is missing."
         ),
     )
 
@@ -211,18 +213,46 @@ class _Compiler:
             if isinstance(value, bool) or not isinstance(value, int | float):
                 raise OperationError(f"Filter values for '{column.name}' must be numbers.")
             return value
-        if kind == "datetime":
-            try:
-                return dt.datetime.fromisoformat(str(value))
-            except ValueError as exc:
-                raise OperationError(
-                    f"Filter values for '{column.name}' must be ISO dates like 2024-07-01."
-                ) from exc
         if kind == "boolean":
             if not isinstance(value, bool):
                 raise OperationError(f"Filter values for '{column.name}' must be true or false.")
             return value
         return str(value)
+
+    def _span(self, column: ColumnSpec, value: Any) -> tuple[dt.datetime, dt.datetime]:
+        """The half-open [start, end) a date filter value covers.
+
+        "2024-07-31" is the whole day, so rows later that day are not lost; a value with a time
+        is that one microsecond (the precision the dataset is stored with).
+        """
+        if isinstance(value, list):
+            raise OperationError(f"Filter on '{column.name}' expects a single value, not a list.")
+        text = str(value)
+        try:
+            start = dt.datetime.fromisoformat(text)
+        except ValueError as exc:
+            raise OperationError(
+                f"Filter values for '{column.name}' must be ISO dates like 2024-07-01."
+            ) from exc
+        try:
+            dt.date.fromisoformat(text)
+            length = dt.timedelta(days=1)
+        except ValueError:
+            length = dt.timedelta(microseconds=1)
+        try:
+            return start, start + length
+        except OverflowError:  # 9999-12-31, used as "no upper limit"
+            return start, dt.datetime.max
+
+    def _equals(self, column: ColumnSpec, values: list[Any]) -> tuple[str, list[Any]]:
+        """SQL that is true where the column equals any of the values."""
+        name = quote(column.name)
+        if column.semantic_type == "datetime":
+            spans = [self._span(column, v) for v in values]
+            tests = " OR ".join(f"({name} >= ? AND {name} < ?)" for _ in spans)
+            return f"({tests})", [bound for span in spans for bound in span]
+        placeholders = ", ".join("?" for _ in values)
+        return f"{name} IN ({placeholders})", [self._value(column, v) for v in values]
 
     def _filter(self, item: Filter) -> tuple[str, list[Any]]:
         column = self.schema.get(item.column, role="filter column")
@@ -234,17 +264,24 @@ class _Compiler:
             return f"{name} IS NOT NULL", []
         if item.value is None:
             raise OperationError(f"Filter '{op}' on '{column.name}' needs a value.")
-        if op in {"in", "not_in"}:
-            values = item.value if isinstance(item.value, list) else [item.value]
-            if not values or len(values) > 100:
-                raise OperationError("'in' filters need between 1 and 100 values.")
-            converted = [self._value(column, v) for v in values]
-            placeholders = ", ".join("?" for _ in converted)
-            keyword = "IN" if op == "in" else "NOT IN"
-            return f"{name} {keyword} ({placeholders})", converted
+        if op in {"eq", "ne", "in", "not_in"}:
+            values: list[Any] = [item.value]
+            if op in {"in", "not_in"}:
+                values = item.value if isinstance(item.value, list) else [item.value]
+                if not values or len(values) > 100:
+                    raise OperationError("'in' filters need between 1 and 100 values.")
+            equals, params = self._equals(column, values)
+            if op in {"eq", "in"}:
+                return equals, params
+            # Plain SQL would also drop rows with no value, without saying so.
+            return f"({name} IS NULL OR NOT {equals})", params
         if op == "between":
             if not isinstance(item.value, list) or len(item.value) != 2:
                 raise OperationError("'between' needs a [low, high] pair.")
+            if column.semantic_type == "datetime":
+                start, _ = self._span(column, item.value[0])
+                _, end = self._span(column, item.value[1])
+                return f"({name} >= ? AND {name} < ?)", [start, end]
             low, high = (self._value(column, v) for v in item.value)
             return f"{name} BETWEEN ? AND ?", [low, high]
         if op == "contains":
@@ -257,7 +294,16 @@ class _Compiler:
             raise OperationError(
                 f"'{op}' needs a number or date column; '{column.name}' isn't one."
             )
-        sql_op = {"eq": "=", "ne": "<>", "gt": ">", "gte": ">=", "lt": "<", "lte": "<="}[op]
+        if column.semantic_type == "datetime":
+            start, end = self._span(column, item.value)
+            sql_op, bound = {
+                "gt": (">=", end),
+                "gte": (">=", start),
+                "lt": ("<", start),
+                "lte": ("<", end),
+            }[op]
+            return f"{name} {sql_op} ?", [bound]
+        sql_op = {"gt": ">", "gte": ">=", "lt": "<", "lte": "<="}[op]
         return f"{name} {sql_op} ?", [self._value(column, item.value)]
 
 
@@ -388,7 +434,12 @@ class TimeSeriesOp(BaseModel):
                 f"SELECT {group} FROM {TABLE_NAME}{_where(clauses)} GROUP BY {group} "
                 f"ORDER BY {first} DESC NULLS LAST LIMIT {self.max_groups}"
             )
-            clauses = [*clauses, f"{group} IN ({top_sql})"]
+            # Not IN: it would drop the group of rows that have no value.
+            clauses = [
+                *clauses,
+                f"EXISTS (SELECT 1 FROM ({top_sql}) AS top_groups "
+                f"WHERE top_groups.{group} IS NOT DISTINCT FROM {TABLE_NAME}.{group})",
+            ]
             group_params = list(params)
             notes.append(
                 f"Series limited to the top {self.max_groups} values of "
