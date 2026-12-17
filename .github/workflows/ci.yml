@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    # New advisories appear without a push; a quiet repository would stay green.
+    - cron: "17 6 * * 1"
 
 permissions:
   contents: read
@@ -155,11 +158,15 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
+      # Accepted until orjson ships a fix (none as of 2026-12-18): it comes only with LangGraph,
+      # and a full analysis makes no orjson call. See docs/KNOWN_LIMITATIONS.md.
       - name: Python runtime dependencies (pip-audit)
         working-directory: backend
         run: |
           uv export --locked --no-dev --no-hashes --format requirements-txt > runtime-requirements.txt
-          uvx pip-audit --requirement runtime-requirements.txt --progress-spinner off
+          uvx pip-audit --requirement runtime-requirements.txt --progress-spinner off \
+            --ignore-vuln PYSEC-2026-4403 --ignore-vuln PYSEC-2026-4404 \
+            --ignore-vuln PYSEC-2026-4405 --ignore-vuln PYSEC-2026-4406
       - name: npm production dependencies
         working-directory: frontend
         run: npm audit --omit=dev --audit-level=high
