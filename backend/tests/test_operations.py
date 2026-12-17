@@ -7,14 +7,16 @@ results; they are compared with an absolute tolerance of 1e-6."""
 from __future__ import annotations
 
 import datetime as dt
+from collections.abc import Iterator
 from decimal import ROUND_HALF_UP, Decimal
+from pathlib import Path
 from typing import Any
 
 import pandas as pd
 import pytest
 from pydantic import TypeAdapter, ValidationError
 
-from app.analytics.engine import AnalyticsEngine
+from app.analytics.engine import AnalyticsEngine, EngineLimits
 from app.analytics.operations import (
     AggregateOp,
     AnalysisOperation,
@@ -32,7 +34,7 @@ from app.analytics.operations import (
     RowsOp,
     TimeSeriesOp,
 )
-from tests.factories import SAMPLE_SALES
+from tests.factories import SAMPLE_SALES, csv_bytes, load_dataset
 
 
 @pytest.fixture(scope="module")
@@ -520,3 +522,106 @@ def test_invalid_operations_raise_clear_errors(
 def test_schema_rejects_malformed_operations(payload: dict[str, Any]) -> None:
     with pytest.raises(ValidationError):
         TypeAdapter(AnalysisOperation).validate_python(payload)
+
+
+# --- Dates with times, and rows without a category ---------------------------------------------
+
+
+def _engine_for(csv: str, directory: Path) -> tuple[AnalyticsEngine, DatasetSchema]:
+    path, schema = load_dataset(csv_bytes(csv), directory)
+    return AnalyticsEngine(path, EngineLimits()), schema
+
+
+@pytest.fixture(scope="module")
+def july(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[AnalyticsEngine, Any]]:
+    """One order of 1 at 00:00, 09:30 and 23:59:59 on every day of July 2024."""
+    rows = [
+        f"2024-07-{day:02d}T{time},1" for day in range(1, 32) for time in ("00:00:00", "09:30:00",
+                                                                            "23:59:59")
+    ]  # fmt: skip
+    engine, schema = _engine_for(
+        "\n".join(["ordered_at,amount", *rows]), tmp_path_factory.mktemp("j")
+    )
+    yield engine, schema
+    engine.close()
+
+
+@pytest.mark.parametrize(
+    ("op", "value", "expected"),
+    [
+        ("between", ["2024-07-01", "2024-07-31"], 93),
+        ("between", ["2024-07-30", "2024-07-31"], 6),
+        ("lte", "2024-07-31", 93),
+        ("lt", "2024-07-31", 90),
+        ("gte", "2024-07-31", 3),
+        ("gt", "2024-07-30", 3),
+        ("eq", "2024-07-15", 3),
+        ("ne", "2024-07-15", 90),
+        ("in", ["2024-07-15", "2024-07-16"], 6),
+        ("not_in", ["2024-07-15", "2024-07-16"], 87),
+        ("lte", "9999-12-31", 93),
+        # A value with a time still means that exact moment.
+        ("lte", "2024-07-31T09:30:00", 92),
+        ("eq", "2024-07-15T09:30:00", 1),
+        ("between", ["2024-07-01T09:30:00", "2024-07-01T23:59:59"], 2),
+    ],
+)
+def test_a_date_filter_covers_the_whole_day(
+    july: tuple[AnalyticsEngine, DatasetSchema], op: Any, value: Any, expected: int
+) -> None:
+    engine, schema = july
+    result = AggregateOp(
+        metrics=[Metric(agg="count")], filters=[Filter(column="ordered_at", op=op, value=value)]
+    ).run(engine, schema)
+    assert result.table.rows == [[expected]]
+
+
+@pytest.fixture(scope="module")
+def gaps(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[AnalyticsEngine, Any]]:
+    """West sells 10, East 20, and rows with no region 1,500."""
+    rows = ["2024-01-01,West,10", "2024-01-02,West,0", "2024-01-01,East,20", "2024-01-02,,1500"]
+    csv = "\n".join(["day,region,sales", *rows])
+    engine, schema = _engine_for(csv, tmp_path_factory.mktemp("g"))
+    yield engine, schema
+    engine.close()
+
+
+def test_time_series_split_keeps_rows_with_no_group(
+    gaps: tuple[AnalyticsEngine, DatasetSchema],
+) -> None:
+    engine, schema = gaps
+    op = TimeSeriesOp(
+        date_column="day",
+        grain="month",
+        metrics=[Metric(agg="sum", column="sales")],
+        group_by="region",
+    )
+    rows = op.run(engine, schema).table.rows
+    assert {row[2]: row[3] for row in rows} == {"West": 10, "East": 20, None: 1500}
+
+
+@pytest.mark.parametrize(
+    ("metric", "expected"),
+    [(Metric(agg="sum", column="sales"), {None}), (Metric(agg="count"), {"West"})],
+)
+def test_time_series_split_ranks_rows_with_no_group_like_any_other(
+    gaps: tuple[AnalyticsEngine, DatasetSchema], metric: Metric, expected: set[str | None]
+) -> None:
+    engine, schema = gaps
+    op = TimeSeriesOp(
+        date_column="day", grain="month", metrics=[metric], group_by="region", max_groups=1
+    )
+    assert {row[2] for row in op.run(engine, schema).table.rows} == expected
+
+
+@pytest.mark.parametrize(("op", "value"), [("ne", "West"), ("not_in", ["West"])])
+def test_excluding_a_value_keeps_rows_where_it_is_missing(
+    gaps: tuple[AnalyticsEngine, DatasetSchema], op: Any, value: Any
+) -> None:
+    engine, schema = gaps
+    result = AggregateOp(
+        metrics=[Metric(agg="sum", column="sales")],
+        filters=[Filter(column="region", op=op, value=value)],
+    ).run(engine, schema)
+    # Everything except West: the total minus West's 10.
+    assert result.table.rows == [[1520]]
