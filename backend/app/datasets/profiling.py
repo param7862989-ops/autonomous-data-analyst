@@ -226,6 +226,7 @@ _NOTE_SEVERITY: dict[str, Literal["info", "warning"]] = {
     "unparsed_values": "warning",
     "mixed_types": "warning",
     "ambiguous_dates": "warning",
+    "words_read_as_missing": "warning",
     "encoding_fallback": "warning",
 }
 
