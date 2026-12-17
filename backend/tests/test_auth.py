@@ -2,12 +2,14 @@ from __future__ import annotations
 
 from datetime import timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, select, update
 from sqlalchemy.orm import Session
 
+from app.auth import service as auth_service
 from app.auth.service import hash_token
 from app.db.base import utcnow
 from app.db.models import User, UserSession
@@ -222,3 +224,37 @@ def test_login_failures_rate_limited_per_account(db_engine: Engine, tmp_path: Pa
             "/api/auth/login", json={"email": "ana@example.com", "password": PASSWORD}
         )
         assert blocked.status_code == 429
+
+
+def test_a_guess_counts_before_its_password_is_checked(
+    db_engine: Engine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Checking a password is slow. Guesses sent together used to all pass the limit, because
+    # each was only counted once its own check had failed.
+    app = create_app(make_settings(tmp_path, login_attempts_per_account_per_15_minutes=1))
+    check_password = auth_service.authenticate
+    during_the_check: list[int] = []
+
+    with TestClient(app, headers=CSRF_HEADERS) as client:
+        register(client)
+        guess = {"email": "ana@example.com", "password": "wrong password"}
+
+        def authenticate(*args: Any, **kwargs: Any) -> User | None:
+            if not during_the_check:
+                during_the_check.append(0)
+                second = new_client(app).post("/api/auth/login", json=guess)
+                during_the_check[0] = second.status_code
+            return check_password(*args, **kwargs)
+
+        monkeypatch.setattr(auth_service, "authenticate", authenticate)
+        assert new_client(app).post("/api/auth/login", json=guess).status_code == 401
+    assert during_the_check == [429]
+
+
+def test_successful_sign_ins_do_not_count_as_guesses(db_engine: Engine, tmp_path: Path) -> None:
+    app = create_app(make_settings(tmp_path, login_attempts_per_account_per_15_minutes=2))
+    with TestClient(app, headers=CSRF_HEADERS) as client:
+        register(client)
+        right = {"email": "ana@example.com", "password": PASSWORD}
+        for _ in range(5):
+            assert new_client(app).post("/api/auth/login", json=right).status_code == 200
