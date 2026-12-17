@@ -165,6 +165,20 @@ describe("RunCard", () => {
     });
   });
 
+  it("says so when cancelling fails", async () => {
+    mockFetch((request) =>
+      request.method === "POST"
+        ? jsonResponse({ error: { code: "internal_error", message: "Something went wrong." } }, 500)
+        : jsonResponse({ ...BASE, status: "running", events: [] }),
+    );
+    renderWithQuery(<RunCard runId="run-1" onFollowUp={vi.fn()} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Couldn't cancel: Something went wrong.",
+    );
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
+  });
+
   it("downloads the report and a result's CSV from a finished analysis", async () => {
     const user = userEvent.setup();
     mockFetch(() => jsonResponse(COMPLETED));
