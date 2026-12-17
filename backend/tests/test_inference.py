@@ -166,3 +166,48 @@ def test_infer_table_preserves_original_names_and_order() -> None:
     assert [c.original_name for c in table.columns] == ["Order Date", "Units"]
     assert [c.semantic_type for c in table.columns] == ["datetime", "numeric"]
     assert list(table.frame.columns) == ["order_date", "units"]
+
+
+@pytest.mark.parametrize("as_text", [True, False])
+def test_long_ids_keep_every_digit(as_text: bool) -> None:
+    ids = [1234567890123456000 + i for i in range(50)]
+    values, kind, notes = infer([str(i) for i in ids] if as_text else ids)
+    assert kind != "numeric"
+    assert values == [str(i) for i in ids]
+    assert notes == ["kept_as_text"]
+
+
+def test_whole_numbers_just_above_the_exact_limit_stay_exact() -> None:
+    values, _, _ = infer(["9007199254740993", "1"])
+    assert values == ["9007199254740993", "1"]
+
+
+def test_large_round_amounts_are_still_numbers() -> None:
+    values, kind, _ = infer(["5000000000000000000", "12", "3.25"])
+    assert kind == "numeric"
+    assert values == [5e18, 12.0, 3.25]
+
+
+def test_day_first_dates_are_recognised_when_the_file_is_sorted() -> None:
+    days = pd.date_range("2024-01-01", "2024-12-31")
+    values, kind, notes = infer([d.strftime("%d/%m/%Y") for d in days for _ in range(200)])
+    assert kind == "datetime"
+    assert values[0] == days[0]
+    assert values[-1] == days[-1]
+    assert notes == []
+
+
+def test_words_read_as_missing_in_a_text_column_are_reported() -> None:
+    # "NA" may mean North America, so the reader must be able to see that it was dropped.
+    series, kind, notes = infer_column(pd.Series(["EU", "NA", "APAC", "na", "", None]), "region")
+    assert kind == "categorical"
+    assert int(series.isna().sum()) == 4
+    assert [note.code for note in notes] == ["words_read_as_missing"]
+    assert notes[0].message.startswith("2 value(s)")
+    assert '"NA"' in notes[0].message
+
+
+def test_missing_markers_in_a_number_column_need_no_note() -> None:
+    _, kind, notes = infer(["1", "NA", "none", "4"])
+    assert kind == "numeric"
+    assert notes == []

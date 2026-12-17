@@ -39,6 +39,8 @@ MISSING_TOKENS = frozenset(
         "#null!",
     }
 )
+# Missing tokens that are also ordinary words or codes ("NA" for North America).
+_WORD_TOKENS = frozenset({"na", "none"})
 _TRUE_TOKENS = frozenset({"true", "yes", "y", "t"})
 _FALSE_TOKENS = frozenset({"false", "no", "n", "f"})
 
@@ -214,8 +216,18 @@ def _has_leading_zero_codes(values: pd.Series) -> bool:
     return float(strings.str.match(r"^0\d+$").mean()) > 0.1
 
 
+def _loses_digits(values: pd.Series) -> bool:
+    """Whether a whole number is too long to survive as a float (long order or account ids)."""
+    whole = values.map(lambda v: isinstance(v, str | int | np.integer)).astype(bool)
+    text = values[whole].astype("str")
+    long_numbers = text[text.str.match(r"^[-+]?\d{16,}$")].str.lstrip("+")
+    return any(f"{float(number):.0f}" != number for number in long_numbers)
+
+
 def _best_date_format(strings: pd.Series) -> tuple[str | None, float, bool]:
-    sample = strings.iloc[:_DATE_SAMPLE].astype("str")
+    # Sampled from the whole column: the first rows of a file sorted by date can all fall on
+    # days 1 to 12, which read equally well as months.
+    sample = strings.sample(min(len(strings), _DATE_SAMPLE), random_state=0).astype("str")
     if float(sample.str.match(_DATE_LIKE).mean()) < TYPE_THRESHOLD:
         return None, 0.0, False
     scores: dict[str, float] = {}
@@ -315,7 +327,8 @@ def infer_column(series: pd.Series, name: str) -> tuple[pd.Series, SemanticType,
 
     numbers, numeric_share, had_percent = _to_numeric(present)
     leading_zeros = _has_leading_zero_codes(present)
-    if numeric_share >= TYPE_THRESHOLD and not leading_zeros:
+    too_long = numeric_share >= TYPE_THRESHOLD and _loses_digits(present)
+    if numeric_share >= TYPE_THRESHOLD and not leading_zeros and not too_long:
         full = pd.Series(np.nan, index=cells.index, dtype="float64")
         full[present.index] = numbers
         unparsed = int(len(present) - numbers.notna().sum())
@@ -362,12 +375,35 @@ def infer_column(series: pd.Series, name: str) -> tuple[pd.Series, SemanticType,
                 name,
             )
         )
+    elif too_long:
+        notes.append(
+            ColumnNote(
+                "kept_as_text",
+                "Values include whole numbers too long to store exactly as numbers (like IDs), "
+                "so they were kept as text.",
+                name,
+            )
+        )
     elif numeric_share >= MIXED_THRESHOLD:
         notes.append(
             ColumnNote(
                 "mixed_types",
                 f"{numeric_share:.0%} of values are numbers and the rest are text, so the "
                 "column was kept as text.",
+                name,
+            )
+        )
+
+    words = series[series.map(lambda v: isinstance(v, str)).astype(bool)].astype("str").str.strip()
+    words = words[words.str.lower().isin(_WORD_TOKENS)]
+    if not words.empty:
+        spellings = ", ".join(f'"{word}"' for word in words.unique())
+        notes.append(
+            ColumnNote(
+                "words_read_as_missing",
+                f"{len(words):,} value(s) written as {spellings} were treated as missing. If "
+                "they are real values (NA for North America), rename them in the file and "
+                "upload it again.",
                 name,
             )
         )
