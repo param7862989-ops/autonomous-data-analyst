@@ -3,16 +3,20 @@
     inspect -> plan -> act <-> tools -> answer -> validate -> (answer once more) -> end
 
 Bounds: a maximum number of act turns, of tool calls in total and per turn, and a wall-clock
-deadline; LangGraph's recursion limit is a final backstop. Cancellation is checked before every
-step. Model failures end the run with a safe error, keeping any results already computed.
+deadline, part of which is kept for writing the answer; LangGraph's recursion limit is a final
+backstop. Cancellation and the deadline are checked before every step and during model calls.
+Model failures end the run with a safe error, keeping any results already computed.
 Activity events are emitted for real operations only, and no model reasoning is exposed.
 """
 
 from __future__ import annotations
 
+import contextvars
 import logging
+import threading
 import time
 from collections.abc import Callable
+from concurrent.futures import Future, wait
 from dataclasses import dataclass, field
 from typing import Any, Literal, TypedDict
 
@@ -25,6 +29,7 @@ from app.agent.llm.base import (
     LLMError,
     LLMProvider,
     LLMResponseError,
+    LLMTimeoutError,
     Message,
     ToolOutcome,
     ToolResults,
@@ -46,6 +51,21 @@ logger = logging.getLogger(__name__)
 
 MAX_ANSWER_ATTEMPTS = 2
 MAX_CHARTS_SHOWN = 4
+# Time kept back for writing the answer: this many seconds, or a quarter of a short deadline.
+ANSWER_RESERVE_SECONDS = 60.0
+CANCEL_POLL_SECONDS = 1.0
+
+
+class _TimeIsUp(LLMTimeoutError):
+    """This run's own deadline, as opposed to the provider timing out."""
+
+    def __init__(self) -> None:
+        super().__init__("The analysis reached its time limit.")
+
+
+class _RunCancelled(LLMError):
+    def __init__(self) -> None:
+        super().__init__("Stopped because the analysis was cancelled.")
 
 
 @dataclass(frozen=True)
@@ -94,6 +114,8 @@ class AnalysisAgent:
         self._system = prompts.system_prompt(deps.context)
         self._tools = tool_specs()
         self._deadline = 0.0
+        self._gather_until = 0.0
+        self._answer_reserve = min(ANSWER_RESERVE_SECONDS, deps.limits.deadline_seconds / 4)
         self.graph = self._build()
 
     # --- Graph -------------------------------------------------------------------------------
@@ -127,6 +149,7 @@ class AnalysisAgent:
 
     def run(self, question: str) -> AgentOutcome:
         self._deadline = self.deps.clock() + self.deps.limits.deadline_seconds
+        self._gather_until = self._deadline - self._answer_reserve
         limits = self.deps.limits
         # Each act/tools round is two graph steps; the rest is a fixed overhead.
         recursion_limit = 2 * limits.max_iterations + 2 * MAX_ANSWER_ATTEMPTS + 8
@@ -194,6 +217,10 @@ class AnalysisAgent:
         return None
 
     def _failed(self, key: str, label: str, error: LLMError) -> AgentState:
+        if isinstance(error, _RunCancelled):
+            self._emit(key, label, "failed", error.message)
+            self._emit("cancel", "Analysis cancelled", "completed")
+            return {"status": "cancelled", "stop_reason": "cancelled"}
         logger.warning("Agent step %s failed: %s", key, error.code)
         self._emit(key, label, "failed", error.message)
         return {
@@ -203,12 +230,48 @@ class AnalysisAgent:
             "error_message": error.message,
         }
 
-    def _structured[S: (AnalysisPlan, FinalAnswer)](self, prompt: str, schema: type[S]) -> S:
+    def _ask[R](self, request: Callable[[], R], until: float) -> R:
+        """Make a model request without letting it outlast ``until`` or a cancellation.
+
+        Providers retry and time out on their own schedule, which can take minutes, so the
+        request runs in a helper thread. An abandoned one ends at the provider's own timeout and
+        its reply is dropped.
+        """
+        future: Future[R] = Future()
+
+        def work() -> None:
+            try:
+                future.set_result(request())
+            except BaseException as error:  # noqa: BLE001 - raised again by future.result()
+                future.set_exception(error)
+
+        remaining = until - self.deps.clock()
+        if remaining <= 0:
+            raise _TimeIsUp
+        stop_at = time.monotonic() + remaining
+        context = contextvars.copy_context()  # keeps the request id in the logs
+        threading.Thread(target=context.run, args=(work,), name="llm-call", daemon=True).start()
+        while True:
+            remaining = stop_at - time.monotonic()
+            wait([future], timeout=min(CANCEL_POLL_SECONDS, max(remaining, 0)))
+            if future.done():
+                return future.result()
+            if remaining <= 0:
+                raise _TimeIsUp
+            if self.deps.should_cancel():
+                raise _RunCancelled
+
+    def _structured[S: (AnalysisPlan, FinalAnswer)](
+        self, prompt: str, schema: type[S], until: float
+    ) -> S:
         """One structured call, retried once if the output does not validate."""
         messages: list[Message] = [UserText(prompt)]
         reply = _retry_bad_response(
-            lambda: self.deps.provider.structured(
-                system=self._system, messages=messages, schema=schema
+            lambda: self._ask(
+                lambda: self.deps.provider.structured(
+                    system=self._system, messages=messages, schema=schema
+                ),
+                until,
             )
         )
         self.usage.add(reply.usage)
@@ -234,7 +297,9 @@ class AnalysisAgent:
         self._emit("plan", "Planning analysis", "running")
         try:
             plan = self._structured(
-                prompts.plan_prompt(state["question"], self.deps.history), AnalysisPlan
+                prompts.plan_prompt(state["question"], self.deps.history),
+                AnalysisPlan,
+                self._gather_until,
             )
         except LLMError as error:
             return self._failed("plan", "Planning analysis", error)
@@ -272,17 +337,23 @@ class AnalysisAgent:
     def _act(self, state: AgentState) -> AgentState:
         if cancelled := self._cancelled():
             return cancelled
-        if self.deps.clock() >= self._deadline:
+        if self.deps.clock() >= self._gather_until:
             return {"stop_reason": "deadline"}
         iteration = state.get("iterations", 0) + 1
         key = f"act:{iteration}"
         self._emit(key, "Choosing the next analysis step", "running")
         try:
             step = _retry_bad_response(
-                lambda: self.deps.provider.tool_step(
-                    system=self._system, messages=state["transcript"], tools=self._tools
+                lambda: self._ask(
+                    lambda: self.deps.provider.tool_step(
+                        system=self._system, messages=state["transcript"], tools=self._tools
+                    ),
+                    self._gather_until,
                 )
             )
+        except _TimeIsUp as error:
+            self._emit(key, "Choosing the next analysis step", "failed", error.message)
+            return {"stop_reason": "deadline"}
         except LLMError as error:
             return self._failed(key, "Choosing the next analysis step", error)
         self.usage.add(step.usage)
@@ -315,6 +386,11 @@ class AnalysisAgent:
             if self.deps.should_cancel():
                 outcomes.append(ToolOutcome(call.id, "Error: the analysis was cancelled.", True))
                 continue
+            if self.deps.clock() >= self._gather_until:
+                outcomes.append(
+                    ToolOutcome(call.id, "Error: the time limit was reached; not run.", True)
+                )
+                continue
             if (
                 executed >= limits.max_tool_calls_per_turn
                 or used + executed >= limits.max_tool_calls
@@ -343,7 +419,7 @@ class AnalysisAgent:
             update["stop_reason"] = "tool_limit"
         elif state.get("iterations", 0) >= limits.max_iterations:
             update["stop_reason"] = "iteration_limit"
-        elif self.deps.clock() >= self._deadline:
+        elif self.deps.clock() >= self._gather_until:
             update["stop_reason"] = "deadline"
         return update
 
@@ -362,10 +438,21 @@ class AnalysisAgent:
             stop_note=_stop_note(state.get("stop_reason")),
             feedback=state.get("answer_feedback"),
         )
+        until = self._deadline
+        if attempt == 1:  # a last slow query must not use up the time to answer
+            until = max(until, self.deps.clock() + self._answer_reserve)
         try:
-            answer = self._structured(prompt, FinalAnswer)
+            answer = self._structured(prompt, FinalAnswer, until)
         except LLMError as error:
-            return self._failed("answer", "Preparing answer", error)
+            if state.get("answer") is None or isinstance(error, _RunCancelled):
+                return self._failed("answer", "Preparing answer", error)
+            # The first answer stands, with its unconfirmed figures marked as such.
+            logger.warning("Second answer attempt failed: %s", error.code)
+            self._emit("answer", "Preparing answer", "completed")
+            return {
+                "status": "completed",
+                "stop_reason": state.get("stop_reason") or "completed",
+            }
         self._emit("answer", "Preparing answer", "completed")
         return {"answer": answer, "answer_attempts": attempt}
 
@@ -387,7 +474,11 @@ class AnalysisAgent:
             detail = f"{problems} issue(s) found"
         self._emit("validate", "Validating results", "completed", detail)
         update: AgentState = {"grounding": report}
-        if not report.passed and state.get("answer_attempts", 0) < MAX_ANSWER_ATTEMPTS:
+        if (
+            not report.passed
+            and state.get("answer_attempts", 0) < MAX_ANSWER_ATTEMPTS
+            and self.deps.clock() < self._deadline
+        ):
             update["answer_feedback"] = feedback_for(report)
         else:
             update["status"] = "completed"
@@ -423,7 +514,7 @@ class AnalysisAgent:
         return "answer" if state.get("stop_reason") else "act"
 
     def _after_answer(self, state: AgentState) -> str:
-        return "end" if self._halted(state) else "validate"
+        return "validate" if state.get("status") == "running" else "end"
 
     def _after_validate(self, state: AgentState) -> str:
         return "end" if state.get("status") == "completed" else "answer"

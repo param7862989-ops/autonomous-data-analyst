@@ -17,9 +17,12 @@ import time
 import uuid
 from collections.abc import Callable
 from concurrent.futures import Executor, Future, ThreadPoolExecutor
+from typing import Any
 
 from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import InterfaceError, OperationalError
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.agent.context import DatasetContext
@@ -40,6 +43,10 @@ logger = logging.getLogger(__name__)
 
 ProviderFactory = Callable[[], LLMProvider]
 _CANCEL_CHECK_INTERVAL = 1.0
+# Waits between attempts to save a finished run while the database is unreachable (about two
+# minutes in total). Without them the run stays "running" and blocks its conversation.
+_SAVE_RETRY_DELAYS: tuple[float, ...] = (1, 5, 15, 30, 60)
+_DATABASE_UNREACHABLE = (OperationalError, InterfaceError, PoolTimeoutError)
 
 
 class EventRecorder:
@@ -109,10 +116,14 @@ class CancelChecker:
         if now - self._checked_at < _CANCEL_CHECK_INTERVAL:
             return False
         self._checked_at = now
-        with self._session_factory() as db:
-            row = db.execute(
-                select(AnalysisRun.cancel_requested).where(AnalysisRun.id == self._run_id)
-            ).first()
+        try:
+            with self._session_factory() as db:
+                row = db.execute(
+                    select(AnalysisRun.cancel_requested).where(AnalysisRun.id == self._run_id)
+                ).first()
+        except _DATABASE_UNREACHABLE:
+            logger.exception("Could not check for cancellation; the analysis continues")
+            return False
         # A run whose row disappeared (conversation or dataset deleted) is cancelled too.
         self._cancelled = row is None or bool(row[0])
         return self._cancelled
@@ -253,7 +264,20 @@ class AnalysisRunner:
             model=provider.model_name,
         )
 
-    def _finish(
+    def _finish(self, run_id: uuid.UUID, **values: Any) -> None:
+        """Save the end of a run, waiting out a short database outage."""
+        for delay in _SAVE_RETRY_DELAYS:
+            try:
+                self._save_finished(run_id, **values)
+                break
+            except _DATABASE_UNREACHABLE:
+                logger.warning("Could not save a finished analysis; retrying in %s s", delay)
+                time.sleep(delay)
+        else:
+            self._save_finished(run_id, **values)
+        self._notify(run_id)
+
+    def _save_finished(
         self,
         run_id: uuid.UUID,
         *,
@@ -280,7 +304,6 @@ class AnalysisRunner:
             if conversation is not None:
                 conversation.updated_at = utcnow()
             db.commit()
-        self._notify(run_id)
 
     def _notify(self, run_id: uuid.UUID) -> None:
         if self._notifier is not None:
