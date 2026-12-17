@@ -435,6 +435,11 @@ authorization later is a common source of data leaks).
   with axe; the backend on Linux): after a memory error the sandbox sometimes sent the next
   query to a dying engine process (now replaced at once); "missing" cells and placeholders
   were below WCAG AA contrast (fixed).
+- **Found in the 2026-12-18 audit** (each fixed with a test that failed first): date filters
+  lost the last day of columns with times; long ids merged; rows with no group vanished from
+  split trends; sorted day-first dates were read as text; invented figures passed against long
+  results; waiting uploads, slow model calls and short database outages could block the app;
+  parallel password guesses passed the limit; nothing capped analyses per day.
 - **Checkpoint questions:**
   1. Why does "$280,000" pass for 280,355.87 but "$281,000" fail, and when is a relative
      tolerance the right choice instead?

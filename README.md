@@ -112,6 +112,7 @@ that matter most:
 | `ALLOWED_ORIGINS` / `PUBLIC_ORIGIN` | The browser origin, used for CORS and CSRF checks |
 | `ALLOW_REGISTRATION` | Turn off open sign-up for private deployments |
 | `AGENT_MAX_ITERATIONS`, `AGENT_MAX_TOOL_CALLS`, `AGENT_DEADLINE_SECONDS` | Agent bounds |
+| `ANALYSES_PER_DAY`, `ANALYSES_PER_USER_PER_HOUR`, `MAX_ACTIVE_ANALYSES_PER_USER` | Usage limits: the whole server (default 500 a day), and each user (30 an hour, 2 at once) |
 | `MAX_UPLOAD_BYTES`, `MAX_DATASET_ROWS`, ... | Upload limits |
 
 ### Database
@@ -126,7 +127,7 @@ export TEST_DATABASE_URL=postgresql+psycopg://user:password@localhost:5432/ada_t
 ./scripts/check.sh       # backend lint/types/tests, tool-mode evals, API contract, frontend lint/types/tests/build
 ```
 
-About 435 backend tests (against real PostgreSQL), 108 frontend tests, a Playwright
+About 490 backend tests (against real PostgreSQL), 109 frontend tests, a Playwright
 end-to-end suite, the evaluation suite and a Docker smoke test all run in CI on every push, with
 no paid API calls. Highlights: 74 SQL-injection and sandbox-escape cases; every analytical
 operation checked against independent pandas computations; cross-user isolation on every
@@ -149,10 +150,9 @@ table, now fixed) and one hypothesis the data contradicts. See [docs/EVALUATION.
 
 ## Deployment
 
-A free demo runs on Hugging Face Spaces as one container (website, API and PostgreSQL); a
-production Compose overlay adds Caddy for automatic TLS on one small VM, and Railway is a paid
-middle ground. Images build and the stack is smoke-tested in CI, but **no public deployment
-exists yet**. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md), including which services cost money.
+A production Compose overlay adds Caddy for automatic TLS on one small VM; Railway, or one
+container on Hugging Face Spaces, are alternatives. All of them cost money. Images build and the
+stack is smoke-tested in CI, but **no public deployment exists yet**. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md), including which services cost money.
 
 ## Security
 

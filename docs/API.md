@@ -90,10 +90,10 @@ GET /api/analyses/{id}                   (or follow /events; poll once a second 
 | 401 | `not_authenticated`, `session_expired`, `invalid_credentials` |
 | 403 | `csrf_failed`, `registration_disabled` |
 | 404 | `not_found` |
-| 409 | `email_taken`, `dataset_quota_exceeded`, `analysis_in_progress` |
+| 409 | `email_taken`, `dataset_quota_exceeded`, `analysis_in_progress`, `too_many_active_analyses` |
 | 413 | `payload_too_large`, `file_too_large`, `workbook_too_large` |
 | 422 | `validation_error`, `invalid_file`, `unsupported_file_type`, `file_type_mismatch`, `empty_file`, `no_data_rows`, `malformed_file`, `too_many_rows`, `too_many_columns`, `too_many_cells`, `sheet_required` (with `details.sheets`), `sheet_not_found` |
-| 429 | `rate_limited` (with `Retry-After`) |
+| 429 | `rate_limited`, `daily_limit_reached` (with `Retry-After`) |
 | 503 | `service_unavailable`, `llm_not_configured`, `ingestion_busy` |
 
 Analysis-level failures are not HTTP errors: they are stored on the run (`error_code` such as
