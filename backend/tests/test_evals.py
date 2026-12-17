@@ -226,7 +226,7 @@ def drivers_provider() -> FakeProvider:
         if call.schema is AnalysisPlan:
             return scripted_plan(call)
         prompt = call.messages[0].text  # type: ignore[union-attr]
-        line = next(x for x in prompt.splitlines() if x.startswith('{"id": "r1"'))
+        line = next(x for x in prompt.splitlines() if x.startswith('{"result_id": "r1"'))
         result = json.loads(line)
         summary, leads = result["summary"], {}
         for row in result["rows"]:

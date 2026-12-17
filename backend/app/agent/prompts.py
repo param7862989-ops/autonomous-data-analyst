@@ -10,6 +10,7 @@ import json
 
 from app.agent.context import DatasetContext, PriorTurn, render_history
 from app.agent.schemas import AnalysisPlan, StoredResult
+from app.agent.tools import observation
 from app.analytics.charts import ChartSpec
 
 INSTRUCTIONS = """\
@@ -85,22 +86,6 @@ def act_prompt(
     )
 
 
-def _result_block(result: StoredResult, max_rows: int = 30) -> str:
-    rows = result.table.rows[:max_rows]
-    payload = {
-        "id": result.id,
-        "description": result.description,
-        "columns": [c.name for c in result.table.columns],
-        "rows": rows,
-        "rows_shown": len(rows),
-        "row_count": result.table.row_count,
-        "truncated_by_engine": result.table.truncated,
-        "summary": result.summary,
-        "notes": result.notes,
-    }
-    return json.dumps(payload, default=str)
-
-
 def answer_prompt(
     question: str,
     history: list[PriorTurn],
@@ -115,7 +100,7 @@ def answer_prompt(
     if plan is not None:
         parts.append(f"Plan:\n{plan.model_dump_json(indent=1)}")
     if results:
-        parts.append("Computed results:\n" + "\n".join(_result_block(r) for r in results))
+        parts.append("Computed results:\n" + "\n".join(observation(r) for r in results))
     else:
         parts.append("No results were computed.")
     if charts:

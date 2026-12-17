@@ -10,9 +10,10 @@ from app.agent.context import DatasetContext, PriorTurn
 from app.agent.graph import AgentDeps, AgentLimits, AnalysisAgent
 from app.agent.llm.base import LLMResponseError, LLMTimeoutError, ToolResults
 from app.agent.llm.fake import Call, FakeProvider, done_turn, tool_turn
-from app.agent.schemas import ActivityEvent, AnalysisPlan, FinalAnswer
-from app.agent.tools import ToolExecutor, tool_specs
-from app.analytics.engine import AnalyticsEngine
+from app.agent.prompts import answer_prompt
+from app.agent.schemas import ActivityEvent, AnalysisPlan, FinalAnswer, StoredResult
+from app.agent.tools import MAX_CELL_CHARS, MAX_ROWS_FOR_MODEL, ToolExecutor, tool_specs
+from app.analytics.engine import AnalyticsEngine, ResultColumn, TableResult
 
 Q3_COMPARISON = {
     "analysis": {
@@ -507,3 +508,20 @@ def test_two_malformed_tool_turns_fail_the_run(
     outcome = harness.agent.run("Why did revenue decrease in Q3?")
     assert (outcome.status, outcome.error_code) == ("failed", "llm_bad_response")
     assert len([c for c in harness.provider.calls if c.kind == "tool_step"]) == 2
+
+
+def test_answer_prompt_shortens_long_text_like_the_tool_results() -> None:
+    # Uncut cells made the final prompt eight times larger than what the model had seen so far.
+    table = TableResult(
+        columns=[ResultColumn(name="comment", type="VARCHAR")],
+        rows=[["x" * 1000] for _ in range(40)],
+        row_count=40,
+        truncated=False,
+    )
+    result = StoredResult(
+        id="r1", tool="execute_sql", operation="sql", description="Comments", table=table
+    )
+    prompt = answer_prompt("Why?", [], None, [result], [], stop_note=None, feedback=None)
+    assert "x" * (MAX_CELL_CHARS - 1) in prompt
+    assert "x" * MAX_CELL_CHARS not in prompt
+    assert len(prompt) < MAX_ROWS_FOR_MODEL * (MAX_CELL_CHARS + 20) + 2_000

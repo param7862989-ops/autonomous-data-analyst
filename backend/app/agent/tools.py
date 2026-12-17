@@ -90,7 +90,8 @@ _DESCRIPTIONS = {
     ),
     "execute_sql": (
         "Run one read-only SQL SELECT over the table `data` (DuckDB dialect) when no typed "
-        "operation fits. Only allowlisted functions, no other tables, results capped."
+        "operation fits. Only allowlisted functions, no other tables, results capped. A date "
+        "compared with a timestamp means midnight, so end a date range with < the next day."
     ),
     "create_chart": (
         "Create a chart from an existing result id. Choose the chart type and which result "

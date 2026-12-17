@@ -3,7 +3,8 @@
 Checks that:
 * every cited result id and chart id exists;
 * every "fact" cites at least one result;
-* every figure stated in the summary and findings matches a number in the computed results,
+* every figure stated in the summary and findings matches a number in the rows the model was
+  shown (a long result has some number near almost any invented one), or in a summary,
   allowing only for the rounding implied by how it is written (34.5% vs -0.34488, $63k vs
   63,359, $280,000 vs 280,355.87) and for ratios shown as percentages. Trailing zeros count as
   rounding down to two significant figures, so "$280,000" passes for 280,355.87 but "$281,000"
@@ -22,6 +23,7 @@ import re
 from dataclasses import dataclass
 
 from app.agent.schemas import FinalAnswer, GroundingReport, StoredResult
+from app.agent.tools import MAX_ROWS_FOR_MODEL
 from app.analytics.charts import ChartSpec
 
 _MONTH = (
@@ -68,7 +70,7 @@ def names_with_digits(results: list[StoredResult]) -> list[str]:
     names = {
         value
         for result in results
-        for row in result.table.rows
+        for row in result.table.rows[:MAX_ROWS_FOR_MODEL]
         for value in row
         if isinstance(value, str) and value[:1].isalpha() and any(c.isdigit() for c in value)
     }
@@ -109,10 +111,10 @@ def _places(integer: str, decimals: str) -> int:
 
 
 def _candidates(results: list[StoredResult]) -> tuple[list[float], list[float]]:
-    """(plain values, percent forms of ratios) from every numeric cell and summary value."""
+    """(plain values, percent forms of ratios) from every number the model was shown."""
     plain: list[float] = []
     for result in results:
-        values = [v for row in result.table.rows for v in row]
+        values = [v for row in result.table.rows[:MAX_ROWS_FOR_MODEL] for v in row]
         values += list(result.summary.values())
         for value in values:
             if isinstance(value, bool) or not isinstance(value, int | float):
