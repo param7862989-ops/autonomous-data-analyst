@@ -16,7 +16,7 @@ provider that implements the same interface.
 
 ```bash
 export TEST_DATABASE_URL=postgresql+psycopg://user:password@localhost:5432/ada_test
-uv run pytest            # ~435 tests
+uv run pytest            # ~490 tests
 uv run pytest -k sql_guard
 ```
 
@@ -28,13 +28,13 @@ truncate every table after each test. Without `TEST_DATABASE_URL` they are skipp
 |---|---|
 | `test_auth.py`, `test_csrf.py`, `test_rate_limit.py` | Argon2id hashes, hashed session tokens, cookie flags, rotation, revocation, absolute and idle expiry, CSRF header/Origin/Fetch Metadata, per-IP and per-account limits |
 | `test_ingest.py`, `test_inference.py`, `test_profiling.py`, `test_storage.py` | Empty, malformed, ragged, binary, oversized, multi-sheet, macro-enabled, zip-bomb and encrypted files; encodings and delimiters; type inference; profile statistics against pandas; storage keys and path traversal |
-| `test_datasets_api.py` | Upload flows, sheet selection, pagination, deletion, quotas, body limits, **cross-user isolation** |
+| `test_datasets_api.py` | Upload flows, sheet selection, pagination, deletion, quotas, body limits, waiting uploads, **cross-user isolation** |
 | `test_sql_guard.py`, `test_engine.py` | 74 allowed and rejected queries (DDL/DML, string amplification, CTE scope smuggling, file and network table functions, other tables, qualified names, recursive CTEs, piggybacked statements); the sandbox refusing escapes even without the guard; timeouts; row caps |
 | `test_isolation.py` | The engine in its child process: same results as in-process, typed errors across the process boundary, a killed child restarts, a hung query is killed, an engine that ran out of memory is replaced before the next query, secrets scrubbed, and (Linux only, so in CI and WSL, skipped on Windows and macOS) the memory cap stops a string-amplifying query at the production default |
 | `test_operations.py`, `test_charts.py` | Every analytical operation compared with an independent pandas computation; values are bound, not interpolated; chart data equals result data |
 | `test_anthropic_provider.py`, `test_gemini_provider.py` | The real Anthropic and Google GenAI SDKs through a mock HTTP transport: request shape, tool-call parsing, replay (including Gemini thought signatures), structured output, refusal/safety blocks, truncation, 400/401/403/404/429/5xx, timeouts; provider selection from settings |
-| `test_agent.py`, `test_grounding.py` | Workflow routing, unanswerable questions, invalid tool input, rejected SQL, iteration/tool/deadline limits, cancellation, model failures, retry of malformed structured and tool replies, grounding retry and persistent-failure reporting |
-| `test_analyses_api.py` | Full flow through the API, follow-ups use only the same conversation, **cross-user isolation on every route**, model not configured, one active run per conversation (including two simultaneous starts), cancellation, restart recovery |
+| `test_agent.py`, `test_grounding.py` | Workflow routing, unanswerable questions, invalid tool input, rejected SQL, iteration/tool/deadline limits (also during a stuck model call), cancellation, model failures, retry of malformed structured and tool replies, grounding retry and persistent-failure reporting |
+| `test_analyses_api.py` | Full flow through the API, follow-ups use only the same conversation, **cross-user isolation on every route**, model not configured, one active run per conversation (including two simultaneous starts), limits per user and per day, cancellation, restart recovery, saving through a short database outage |
 | `test_run_events.py` | Live updates: progress through to completion, ownership, sign-out, per-user limit, lifetime, no database connection held while a stream is open |
 | `test_migrations.py` | Upgrade/downgrade round trip; models match migrations; migration 0004 resolves pre-existing duplicate active runs |
 | `test_evals.py` | Tool-mode evals pass; the scorer rewards a correct run, catches invented figures, lost follow-up scope and failure to recover |
@@ -43,7 +43,7 @@ truncate every table after each test. Without `TEST_DATABASE_URL` they are skipp
 ## Frontend (`cd frontend`)
 
 ```bash
-npm test                 # Vitest, 108 tests
+npm test                 # Vitest, 109 tests
 npm run lint && npm run typecheck
 ```
 

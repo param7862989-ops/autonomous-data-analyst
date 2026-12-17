@@ -48,7 +48,7 @@ flowchart LR
 | Absolute (7 days) and idle (24 hours) expiry; expired sessions deleted | `test_expired_session_is_rejected_and_deleted`, `test_idle_session_is_rejected`, `test_activity_extends_idle_window` |
 | Session rotated at login, revoked server-side at logout; forged tokens rejected | `test_login_rotates_existing_session`, `test_logout_revokes_session_server_side`, `test_forged_token_is_rejected` |
 | One message for unknown email and wrong password (no account enumeration) | `test_login_success_and_failures_share_a_message` |
-| Login limited per IP (20/min) and failed logins per account (10 per 15 min); registration per IP | `test_login_rate_limited_per_ip`, `test_login_failures_rate_limited_per_account`, `test_rate_limit.py` |
+| Login limited per IP (20/min) and failed logins per account (10 per 15 min, counted before the password is checked, so parallel guesses cannot pass together); registration per IP | `test_login_rate_limited_per_ip`, `test_login_failures_rate_limited_per_account`, `test_a_guess_counts_before_its_password_is_checked`, `test_rate_limit.py` |
 | Registration can be switched off for private deployments | `test_registration_can_be_disabled` |
 
 ### Authorization and data isolation
@@ -82,7 +82,7 @@ flowchart LR
 | Shape limits (500,000 rows, 200 columns, 10 million cells), checked before full parsing | `test_csv_row_limit`, `test_csv_column_and_cell_limits`, `test_csv_very_wide_header_is_rejected_before_parsing`, `test_xlsx_row_limit`, `test_xlsx_phantom_rows_are_bounded` |
 | XLSX: zip-bomb check on uncompressed size, `defusedxml`, macro-enabled and encrypted workbooks rejected, formulas never evaluated | `test_xlsx_zip_bomb_rejected_before_parsing`, `test_xlsx_macro_enabled_content_rejected`, `test_xlsx_formulas_are_never_evaluated`, `test_zip_that_is_not_a_workbook` |
 | Formula-looking text kept as inert text | `test_csv_formula_text_is_kept_as_text` |
-| Per-user dataset quota and upload rate limit; bounded concurrent parsing | `test_dataset_quota`, `test_upload_rate_limit` |
+| Per-user dataset quota and upload rate limit; bounded concurrent parsing with a bounded queue; a waiting upload holds no database connection | `test_dataset_quota`, `test_upload_rate_limit`, `test_uploads_past_the_queue_are_refused_at_once`, `test_a_waiting_upload_holds_no_database_connection` |
 
 ### Analysis sandbox
 
@@ -113,8 +113,9 @@ leaves the others.
    (`test_isolation.py`; the memory-cap test runs on Linux, including CI)
 
 Around the loop: iteration, tool-call (per turn and total) and wall-clock limits, cancellation
-checks, per-user analysis rate limits, and a grounding check that flags figures in the answer
-that no computed result supports (`test_agent.py`, `test_grounding.py`).
+checks, analysis limits per user (an hour, and at once) and for the whole server (a day), and a
+grounding check that flags figures in the answer that no result shown to the model supports
+(`test_agent.py`, `test_analyses_api.py`, `test_grounding.py`).
 
 No model-written Python or other code is ever executed.
 

@@ -24,7 +24,8 @@ says why, and what would change it.
 - **Single process per backend container.** Analysis runs are orchestrated in an in-process
   thread pool (each run's queries go to its own child process, see below), the rate limiter
   keeps its counters in memory, and startup marks unfinished runs as interrupted. Consequences: a restart fails in-flight analyses (users see "interrupted, ask
-  again"), rate limits are per process, and running several Uvicorn workers or replicas would
+  again"), rate limits (including `ANALYSES_PER_DAY`) are per process and start again from zero
+  after a restart, and running several Uvicorn workers or replicas would
   break restart recovery. Scaling out needs a shared job queue and shared rate-limit store
   (e.g. Redis), which were deliberately not added for a single-node deployment.
 - **Live updates are per process.** The UI follows a run over Server-Sent Events and polls once
@@ -53,12 +54,16 @@ says why, and what would change it.
 one still suggested seasonality the data contradicts; nothing enforces it; the UI shows
   hypotheses separately as "not proven by the data".
 - **Grounding is heuristic.** The check confirms each stated figure matches a computed number
-  at the precision it is written with, not that it is attributed to the right thing or that
+  in the rows the model was shown (the first 30) or a summary, at the precision it is written
+  with, not that it is attributed to the right thing or that
   words like "rose" match its direction. It skips years and small integers. Unverified figures
   are flagged in the UI, not removed.
 - **Type inference heuristics.** Ambiguous dates (01/02/2024) are read month-first with a
   warning; percentages are read as plain numbers (12% becomes 12); columns with more than 5%
-  unparseable values stay as text. Users cannot override inferred types.
+  unparseable values stay as text, and so do whole numbers too long to store exactly (long ids).
+  "NA" and "none" count as missing, with a warning in text columns. Users cannot override
+  inferred types. Datasets keep the reading they were uploaded with: upload the file again to
+  apply a later fix.
 - **Follow-up context is summarised.** Follow-ups receive earlier questions, answers and result
   summaries, not full result tables, so the model recomputes what it needs.
 - **Charts** support line, bar, grouped/stacked bar, histogram, scatter and heatmap with at most
@@ -82,6 +87,10 @@ one still suggested seasonality the data contradicts; nothing enforces it; the U
 - **A dev-only advisory remains** in the lint toolchain (`braces` via `eslint-config-next`; no
   patched release exists). It is not in the production image and only processes this
   repository's own glob patterns.
+- **Four advisories in `orjson` are accepted** (PYSEC-2026-4403 to 4406; no fixed release as of
+  2026-12-18). It is installed only because LangGraph needs it, and a full scripted analysis
+  never calls it. CI ignores exactly these four and checks for new ones every week. Remove the
+  exception in `ci.yml` when a fix ships, or drop LangGraph (one file uses it).
 - **The analytical engine stays on DuckDB 1.x.** DuckDB 2.0 (checked up to 2.0.1) needs about 3 GB of address space
   to start on Linux, more than the 2 GB cap on each analysis process. Upgrading means raising
   `ANALYTICS_PROCESS_MEMORY_BYTES` and accepting a weaker limit on runaway queries.

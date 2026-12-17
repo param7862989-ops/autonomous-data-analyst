@@ -140,8 +140,9 @@ stateDiagram-v2
 ```
 
 Bounds (configurable): maximum act iterations, maximum tool calls per run, per-LLM-call timeout,
-per-query timeout, and a wall-clock deadline for the whole run. Cancellation is checked between
-nodes. Activity events are generated from the **validated tool inputs** that actually executed,
+per-query timeout, and a wall-clock deadline for the whole run, of which up to 60 seconds are
+kept for writing the answer. The deadline and cancellation are checked between nodes and during
+model calls: a call that has to be abandoned ends in its own thread and its reply is dropped. Activity events are generated from the **validated tool inputs** that actually executed,
 not from model free text, and no model reasoning is shown.
 
 Context passed to the model is bounded: column metadata, profile summaries, small previews,

@@ -83,16 +83,19 @@ work, which suits a single VM better than serverless platforms.
 - **Secrets.** Only in `.env` on the server (not in images, Compose files or Git). Rotate the
   LLM key in Google AI Studio (or the Anthropic console) and restart the backend.
 
-## Hugging Face Spaces (a free demo)
+## Hugging Face Spaces (a demo, needs a paid plan)
 
-A free CPU Space (2 vCPUs, 16 GB of RAM) runs the whole app in one container:
+> Hugging Face now asks for a paid plan (PRO, $9 a month when checked on 2026-12-09) to create a
+> Docker Space. Check its pricing before you start.
+
+A basic CPU Space (2 vCPUs, 16 GB of RAM) runs the whole app in one container:
 [`deploy/huggingface/Dockerfile`](../deploy/huggingface/Dockerfile) clones this repository from
 GitHub, builds the website and the API, and
 [`start.sh`](../deploy/huggingface/start.sh) starts PostgreSQL, the API and the website. Only
 the website's port is reachable: PostgreSQL listens on a Unix socket and the API on
 127.0.0.1.
 
-What a free Space means for the demo:
+What a basic Space means for the demo:
 
 * **Data resets** whenever the container restarts (a rebuild, or waking up). Fine for showing
   the app; don't keep anything there you need.
@@ -100,13 +103,14 @@ What a free Space means for the demo:
   minute or two.
 * It is **public**: anyone with the link can sign up. Analyses use your Gemini key, so use a key
   from a free-tier Google project: then a busy day can only exhaust the free quota, never create
-  a bill. Per-user limits (30 analyses an hour) still apply.
+  a bill. The usage limits (30 analyses an hour per user, `ANALYSES_PER_DAY` for everyone
+  together) still apply.
 
 Steps:
 
 1. Push this repository to GitHub (the Space builds from `main`).
 2. On huggingface.co: *New Space*. Any name; **SDK: Docker**, template **Blank**, hardware
-   **CPU basic (free)**, visibility **Public**.
+   **CPU basic**, visibility **Public**.
 3. In the Space's *Files* tab: *Add file*, *Upload files*, and upload
    `deploy/huggingface/Dockerfile` and `deploy/huggingface/README.md` (it replaces the Space's
    README; its header tells Hugging Face to use port 7860). Commit.
@@ -206,7 +210,7 @@ every push to `main`; the backend runs its database migrations on start.
 | Option | Fit | Notes |
 |---|---|---|
 | Single VM + Compose (above) | Best | Cheapest predictable cost; you manage OS updates and backups |
-| Hugging Face Spaces (above) | Free demo | One container, 2 vCPUs and 16 GB; data resets on restart; sleeps after 48 h idle |
+| Hugging Face Spaces (above) | Paid demo | One container, 2 vCPUs and 16 GB; data resets on restart; sleeps after 48 h idle |
 | Railway (above) | Paid demo | No server to manage; about $5 a month; data persists; root-owned volume needs `RAILWAY_RUN_UID=0` |
 | Render / Fly.io | Workable | The same two images plus managed PostgreSQL; the backend needs a **persistent volume** for `/data/storage` (a paid add-on on these platforms) and must stay a single instance |
 | Vercel (frontend) + VM (backend) | Not recommended | Next.js rewrites would cross sites; the frontend must be built with the backend's public URL, and per-IP rate limits would see Vercel's addresses |
@@ -217,7 +221,7 @@ every push to `main`; the backend runs its database migrations on start.
 - **LLM API**: each question makes roughly 3–8 model calls. Gemini's free tier (Google AI
   Studio) covers light use of Flash models within its rate limits; paid tiers bill per token.
   Anthropic bills per token (a few cents per question with `claude-opus-5-5` at medium effort).
-  Limit exposure with `ANALYSES_PER_USER_PER_HOUR`, `AGENT_MAX_ITERATIONS`,
+  Limit exposure with `ANALYSES_PER_DAY`, `ANALYSES_PER_USER_PER_HOUR`, `AGENT_MAX_ITERATIONS`,
   `AGENT_MAX_TOOL_CALLS`, a cheaper `LLM_MODEL`, and a budget alert in the provider's console.
 - **Domain**: from your registrar.
 
