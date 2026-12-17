@@ -28,6 +28,8 @@ from app.jsonsafe import JsonScalar, rows_to_json
 logger = logging.getLogger(__name__)
 
 _INGESTION_WAIT_SECONDS = 30
+# Each waiting upload occupies a request thread; past this many, new ones are refused at once.
+MAX_WAITING_UPLOADS = 8
 
 
 def display_filename(filename: str | None) -> str:
@@ -48,6 +50,7 @@ def create_dataset(
     user: User,
     settings: Settings,
     storage: DatasetStorage,
+    ingestion_queue: threading.BoundedSemaphore,
     ingestion_slots: threading.BoundedSemaphore,
     filename: str,
     data: bytes,
@@ -62,16 +65,21 @@ def create_dataset(
             code="dataset_quota_exceeded",
         )
 
-    if not ingestion_slots.acquire(timeout=_INGESTION_WAIT_SECONDS):
-        raise ServiceUnavailableError(
-            "The server is busy processing other uploads. Try again in a minute.",
-            code="ingestion_busy",
-        )
+    # Ends the transaction the reads above opened, so no pooled connection is held while this
+    # upload waits and is parsed.
+    db.commit()
+    if not ingestion_queue.acquire(blocking=False):
+        raise _ingestion_busy()
     try:
-        raw = parse_upload(filename, data, sheet_name, IngestLimits.from_settings(settings))
-        typed = infer_table(raw.headers, raw.frame)
+        if not ingestion_slots.acquire(timeout=_INGESTION_WAIT_SECONDS):
+            raise _ingestion_busy()
+        try:
+            raw = parse_upload(filename, data, sheet_name, IngestLimits.from_settings(settings))
+            typed = infer_table(raw.headers, raw.frame)
+        finally:
+            ingestion_slots.release()
     finally:
-        ingestion_slots.release()
+        ingestion_queue.release()
 
     file_notes = [ColumnNote(code=note.code, message=note.message) for note in raw.notes]
     profile = build_profile(typed.frame, typed.columns, file_notes + typed.notes)
@@ -108,6 +116,13 @@ def create_dataset(
         raw.file_format,
     )
     return dataset
+
+
+def _ingestion_busy() -> ServiceUnavailableError:
+    return ServiceUnavailableError(
+        "The server is busy processing other uploads. Try again in a minute.",
+        code="ingestion_busy",
+    )
 
 
 def list_datasets(db: Session, *, user: User, limit: int, offset: int) -> tuple[list[Dataset], int]:

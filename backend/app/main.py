@@ -17,6 +17,7 @@ from app.auth.csrf import CSRFMiddleware
 from app.auth.rate_limit import RateLimiter
 from app.body_limit import BodySizeLimitMiddleware
 from app.config import Settings, get_settings
+from app.datasets.service import MAX_WAITING_UPLOADS
 from app.datasets.storage import DatasetStorage
 from app.db.session import create_db_engine, create_session_factory
 from app.errors import ERROR_RESPONSES, register_error_handlers
@@ -95,6 +96,9 @@ def create_app(
     app.state.run_notifier = notifier
     app.state.provider_override = provider_factory().model_name if provider_factory else None
     app.state.ingestion_slots = threading.BoundedSemaphore(settings.max_concurrent_ingestions)
+    app.state.ingestion_queue = threading.BoundedSemaphore(
+        settings.max_concurrent_ingestions + MAX_WAITING_UPLOADS
+    )
     app.dependency_overrides[get_settings] = lambda: settings
 
     register_error_handlers(app)

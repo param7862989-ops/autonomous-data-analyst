@@ -213,3 +213,37 @@ def test_upload_limits_endpoint(db_client: TestClient) -> None:
     limits = db_client.get("/api/datasets/limits").json()
     assert limits["max_upload_bytes"] == 25 * 1024 * 1024
     assert ".xlsx" in limits["accepted_extensions"]
+
+
+def test_a_waiting_upload_holds_no_database_connection(db_client: TestClient) -> None:
+    # Uploads wait up to 30 s for their turn; ten of them used to take every pooled connection.
+    app = db_client.app
+    register(db_client)
+    in_use: list[int] = []
+
+    class Slots:
+        def acquire(self, timeout: float) -> bool:
+            in_use.append(app.state.session_factory.kw["bind"].pool.checkedout())  # type: ignore[attr-defined]
+            return True
+
+        def release(self) -> None:
+            pass
+
+    app.state.ingestion_slots = Slots()  # type: ignore[attr-defined]
+    assert upload(db_client)["status"] == 201
+    assert in_use == [0]
+
+
+def test_uploads_past_the_queue_are_refused_at_once(db_client: TestClient) -> None:
+    # Each waiting upload occupies a request thread, so the queue must be bounded.
+    app = db_client.app
+    register(db_client)
+    queue = app.state.ingestion_queue  # type: ignore[attr-defined]
+    places = 0
+    while queue.acquire(blocking=False):
+        places += 1
+    refused = upload(db_client)
+    assert refused["status"] == 503
+    assert refused["body"]["error"]["code"] == "ingestion_busy"
+    queue.release(places)
+    assert upload(db_client)["status"] == 201
