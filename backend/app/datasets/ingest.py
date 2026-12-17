@@ -293,14 +293,6 @@ def _load_workbook(data: bytes, limits: IngestLimits) -> Any:
         ) from exc
 
 
-def list_sheets(data: bytes, limits: IngestLimits) -> list[str]:
-    workbook = _load_workbook(data, limits)
-    try:
-        return [sheet.title for sheet in workbook.worksheets]
-    finally:
-        workbook.close()
-
-
 def _excel_cell(value: Any) -> Any:
     # Times and durations have no column type of their own here; keep their text form.
     if isinstance(value, dt.time | dt.timedelta):

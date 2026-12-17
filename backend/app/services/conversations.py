@@ -10,7 +10,7 @@ import uuid
 
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
 from app.agent.context import PriorTurn
 from app.datasets.service import get_dataset
@@ -70,6 +70,7 @@ def list_conversations(
     total = db.scalar(select(func.count()).select_from(Conversation).where(*filters)) or 0
     run_counts = (
         select(AnalysisRun.conversation_id, func.count().label("runs"))
+        .where(AnalysisRun.user_id == user.id)
         .group_by(AnalysisRun.conversation_id)
         .subquery()
     )
@@ -83,6 +84,18 @@ def list_conversations(
         .offset(offset)
     ).all()
     return [(row[0], row[1], int(row[2])) for row in rows], int(total)
+
+
+def conversation_runs(db: Session, conversation_id: uuid.UUID) -> list[AnalysisRun]:
+    """The conversation's runs, oldest first, without their full outcomes."""
+    return list(
+        db.scalars(
+            select(AnalysisRun)
+            .where(AnalysisRun.conversation_id == conversation_id)
+            .options(defer(AnalysisRun.outcome))
+            .order_by(AnalysisRun.created_at)
+        )
+    )
 
 
 def rename_conversation(
@@ -109,8 +122,13 @@ def delete_conversation(db: Session, *, user: User, conversation_id: uuid.UUID) 
     db.commit()
 
 
-def start_run(db: Session, *, user: User, conversation_id: uuid.UUID, question: str) -> AnalysisRun:
+def start_run(
+    db: Session, *, user: User, conversation_id: uuid.UUID, question: str, max_active: int
+) -> AnalysisRun:
     conversation = get_conversation(db, user=user, conversation_id=conversation_id)
+    # One start at a time per user, so requests sent together are counted correctly below. The
+    # weaker "no key update" lock does not block inserts that reference the user.
+    db.execute(select(User.id).where(User.id == user.id).with_for_update(key_share=True))
     active = db.scalar(
         select(func.count())
         .select_from(AnalysisRun)
@@ -121,6 +139,16 @@ def start_run(db: Session, *, user: User, conversation_id: uuid.UUID, question: 
     )
     if active:
         raise _analysis_in_progress()
+    active_of_user = db.scalar(
+        select(func.count())
+        .select_from(AnalysisRun)
+        .where(AnalysisRun.user_id == user.id, AnalysisRun.status.in_(ACTIVE_STATUSES))
+    )
+    if (active_of_user or 0) >= max_active:
+        raise ConflictError(
+            f"You already have {max_active} analyses running. Wait for one to finish or cancel it.",
+            code="too_many_active_analyses",
+        )
     is_first = not db.scalar(
         select(func.count())
         .select_from(AnalysisRun)
@@ -184,6 +212,7 @@ def list_runs(
         select(AnalysisRun, Dataset.name)
         .join(Dataset, Dataset.id == AnalysisRun.dataset_id)
         .where(*filters)
+        .options(defer(AnalysisRun.outcome))
         .order_by(AnalysisRun.created_at.desc(), AnalysisRun.id)
         .limit(limit)
         .offset(offset)

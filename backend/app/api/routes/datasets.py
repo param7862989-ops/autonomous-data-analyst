@@ -13,6 +13,7 @@ from app.datasets.profiling import DatasetProfile
 from app.datasets.storage import DatasetStorage
 from app.db.models import Dataset
 from app.errors import PayloadTooLargeError
+from app.schemas.analyses import StorableText
 from app.schemas.datasets import (
     ColumnInfo,
     DatasetDetail,
@@ -58,7 +59,7 @@ def upload_dataset(
     limiter: RateLimiterDep,
     file: Annotated[UploadFile, File(description="A .csv or .xlsx file")],
     sheet_name: Annotated[str | None, Form(max_length=255)] = None,
-    name: Annotated[str | None, Form(max_length=255)] = None,
+    name: Annotated[StorableText | None, Form(max_length=255)] = None,
 ) -> DatasetDetail:
     limiter.hit(
         "upload:user",

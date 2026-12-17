@@ -32,12 +32,7 @@ from app.services.run_events import RunNotifier
 router = APIRouter(prefix="/analyses", tags=["analyses"])
 
 
-def _outcome(run: AnalysisRun) -> AgentOutcome | None:
-    return AgentOutcome.model_validate(run.outcome) if run.outcome else None
-
-
 def run_summary(run: AnalysisRun) -> RunSummary:
-    outcome = _outcome(run)
     return RunSummary(
         id=run.id,
         conversation_id=run.conversation_id,
@@ -45,7 +40,7 @@ def run_summary(run: AnalysisRun) -> RunSummary:
         question=run.question,
         status=run.status,
         stop_reason=run.stop_reason,
-        answer_summary=outcome.answer.summary if outcome and outcome.answer else None,
+        answer_summary=run.answer_summary,
         created_at=run.created_at,
         finished_at=run.finished_at,
     )
@@ -97,7 +92,7 @@ def run_detail(run: AnalysisRun) -> RunDetail:
         cancel_requested=run.cancel_requested,
         started_at=run.started_at,
         events=[ActivityEventOut.model_validate(event) for event in run.events],
-        outcome=_outcome(run),
+        outcome=AgentOutcome.model_validate(run.outcome) if run.outcome else None,
     )
 
 

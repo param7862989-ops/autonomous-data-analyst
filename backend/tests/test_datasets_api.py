@@ -247,3 +247,8 @@ def test_uploads_past_the_queue_are_refused_at_once(db_client: TestClient) -> No
     assert refused["body"]["error"]["code"] == "ingestion_busy"
     queue.release(places)
     assert upload(db_client)["status"] == 201
+
+
+def test_a_dataset_name_with_a_null_character_is_rejected(db_client: TestClient) -> None:
+    register(db_client)
+    assert upload(db_client, name="a\x00b")["status"] == 422

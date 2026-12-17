@@ -123,6 +123,11 @@ class Settings(BaseSettings):
     # Comment line sent when nothing else was, so proxies keep the connection open.
     event_stream_keepalive_seconds: float = Field(default=15.0, ge=1, le=120)
     analyses_per_user_per_hour: int = Field(default=30, ge=1)
+    # Analyses one user can have queued or running, so nobody occupies every worker.
+    max_active_analyses_per_user: int = Field(default=2, ge=1)
+    # Analyses started in 24 hours by all users together, which bounds the model bill even when
+    # anyone can create accounts. 0 = no limit.
+    analyses_per_day: int = Field(default=500, ge=0)
 
     @field_validator("database_url", mode="before")
     @classmethod

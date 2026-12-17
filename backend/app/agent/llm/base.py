@@ -89,7 +89,6 @@ class LLMError(Exception):
     """A provider failure. ``message`` is safe to store and show; it never includes secrets."""
 
     code = "llm_error"
-    retryable = False
 
     def __init__(self, message: str) -> None:
         super().__init__(message)
@@ -98,17 +97,14 @@ class LLMError(Exception):
 
 class LLMTimeoutError(LLMError):
     code = "llm_timeout"
-    retryable = True
 
 
 class LLMRateLimitError(LLMError):
     code = "llm_rate_limited"
-    retryable = True
 
 
 class LLMUnavailableError(LLMError):
     code = "llm_unavailable"
-    retryable = True
 
 
 class LLMConfigurationError(LLMError):
