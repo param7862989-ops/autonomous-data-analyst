@@ -16,7 +16,7 @@ import pandas as pd
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, event, select, update
+from sqlalchemy import Engine, event, inspect, select, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
@@ -26,7 +26,7 @@ from app.db.models import AnalysisEvent, AnalysisRun, Conversation, User
 from app.errors import ConflictError
 from app.main import create_app
 from app.services import runner as runner_module
-from app.services.conversations import start_run
+from app.services.conversations import conversation_runs, list_runs, start_run
 from app.services.runner import CancelChecker
 from tests.conftest import CSRF_HEADERS, make_settings, new_client, register
 from tests.factories import SAMPLE_SALES
@@ -246,13 +246,17 @@ def test_simultaneous_requests_cannot_start_two_analyses(
 
         event.listen(db, "before_commit", other_request_commits_first, once=True)
         with pytest.raises(ConflictError) as excinfo:
-            start_run(db, user=user, conversation_id=conversation_id, question="second")
+            start_run(
+                db, user=user, conversation_id=conversation_id, question="second", max_active=5
+            )
         assert excinfo.value.code == "analysis_in_progress"
 
         # The index only covers active runs: once the first one finishes, a new one starts.
         db.execute(update(AnalysisRun).values(status="completed"))
         db.commit()
-        assert start_run(db, user=user, conversation_id=conversation_id, question="third")
+        assert start_run(
+            db, user=user, conversation_id=conversation_id, question="third", max_active=5
+        )
     with Session(db_engine) as db:
         questions = db.scalars(select(AnalysisRun.question).order_by(AnalysisRun.created_at)).all()
     assert questions == ["first", "third"]
@@ -347,7 +351,7 @@ def test_rename_and_delete_cascade(client: TestClient, db_engine: Engine) -> Non
         assert db.scalars(select(Conversation)).all() == []
 
 
-@pytest.mark.parametrize("question", ["", "x" * 2001])
+@pytest.mark.parametrize("question", ["", "x" * 2001, "   \n ", "Why\x00?"])
 def test_question_validation(client: TestClient, question: str) -> None:
     register(client)
     conversation_id = new_conversation(client, upload_sales(client))
@@ -417,3 +421,83 @@ def test_a_failed_cancel_check_does_not_lose_the_analysis(db_engine: Engine) -> 
 
     checker = CancelChecker(unreachable, uuid.uuid4())  # type: ignore[arg-type]
     assert checker() is False
+
+
+def test_titles_with_a_null_character_are_rejected(client: TestClient) -> None:
+    # PostgreSQL cannot store one, so it used to end as a server error.
+    register(client)
+    dataset_id = upload_sales(client)
+    created = client.post("/api/conversations", json={"dataset_id": dataset_id, "title": "a\x00b"})
+    assert created.status_code == 422
+    conversation_id = new_conversation(client, dataset_id)
+    renamed = client.patch(f"/api/conversations/{conversation_id}", json={"title": "a\x00b"})
+    assert renamed.status_code == 422
+
+
+def test_one_user_cannot_occupy_every_worker(db_engine: Engine, tmp_path: Path) -> None:
+    app = create_app(
+        make_settings(tmp_path, max_active_analyses_per_user=2),
+        provider_factory=sales_provider,
+        run_executor=HoldingExecutor(),
+    )
+    with TestClient(app, headers=CSRF_HEADERS) as c:
+        register(c)
+        dataset_id = upload_sales(c)
+        runs = [ask(c, new_conversation(c, dataset_id)) for _ in range(2)]
+        third = new_conversation(c, dataset_id)
+        url = f"/api/conversations/{third}/analyses"
+        refused = c.post(url, json={"question": "And this?"})
+        assert refused.status_code == 409
+        assert refused.json()["error"]["code"] == "too_many_active_analyses"
+        # Other users are not affected, and finishing one frees a place.
+        other = new_client(app)
+        register(other, email="other@example.com")
+        ask(other, new_conversation(other, upload_sales(other)))
+        assert c.post(url, json={"question": "And this?"}).status_code == 409
+        assert c.post(f"/api/analyses/{runs[0]['id']}/cancel").status_code == 202
+        assert c.post(url, json={"question": "And this?"}).status_code == 202
+
+
+def test_the_server_stops_at_its_daily_limit(db_engine: Engine, tmp_path: Path) -> None:
+    app = create_app(
+        make_settings(tmp_path, analyses_per_day=1),
+        provider_factory=sales_provider,
+        run_executor=InlineExecutor(),
+    )
+    with TestClient(app, headers=CSRF_HEADERS) as c:
+        register(c)
+        # A question that never starts does not use up the day's allowance.
+        missing = c.post(f"/api/conversations/{uuid.uuid4()}/analyses", json={"question": "Hi?"})
+        assert missing.status_code == 404
+        ask(c, new_conversation(c, upload_sales(c)))
+        # A new account does not get around it.
+        other = new_client(app)
+        register(other, email="other@example.com")
+        conversation_id = new_conversation(other, upload_sales(other))
+        response = other.post(
+            f"/api/conversations/{conversation_id}/analyses", json={"question": "Again?"}
+        )
+    assert response.status_code == 429
+    assert response.json()["error"]["code"] == "daily_limit_reached"
+
+
+def test_lists_do_not_load_full_results(client: TestClient, db_engine: Engine) -> None:
+    # An outcome holds every result table; 25 of them made one history page read 11 MB.
+    register(client)
+    conversation_id = new_conversation(client, upload_sales(client))
+    ask(client, conversation_id)
+    with Session(db_engine) as db:
+        user = db.scalars(select(User)).one()
+        rows, _ = list_runs(
+            db, user=user, dataset_id=None, conversation_id=None, limit=10, offset=0
+        )
+        runs = [run for run, _ in rows] + conversation_runs(db, uuid.UUID(conversation_id))
+        assert len(runs) == 2
+        for run in runs:
+            assert "outcome" in inspect(run).unloaded
+            assert "West" in (run.answer_summary or "")
+    # What the API returns is unchanged.
+    history = client.get("/api/analyses").json()["items"][0]
+    in_conversation = client.get(f"/api/conversations/{conversation_id}").json()["runs"][0]
+    assert "West" in history["answer_summary"]
+    assert in_conversation["answer_summary"] == history["answer_summary"]

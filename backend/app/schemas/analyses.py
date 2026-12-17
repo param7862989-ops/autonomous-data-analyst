@@ -2,11 +2,26 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from app.agent.schemas import AgentOutcome
+
+
+def _storable(value: str) -> str:
+    if "\x00" in value:  # PostgreSQL cannot store it
+        raise ValueError("must not contain a null character")
+    return value
+
+
+def _not_blank(value: str) -> str:
+    if not value.strip():
+        raise ValueError("must not be blank")
+    return value
+
+
+StorableText = Annotated[str, AfterValidator(_storable)]
 
 RunStatus = Literal["queued", "running", "completed", "failed", "cancelled"]
 
@@ -15,13 +30,13 @@ class ConversationCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     dataset_id: uuid.UUID
-    title: str | None = Field(default=None, max_length=200)
+    title: StorableText | None = Field(default=None, max_length=200)
 
 
 class ConversationUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    title: str = Field(min_length=1, max_length=200)
+    title: StorableText = Field(min_length=1, max_length=200)
 
 
 class ConversationSummary(BaseModel):
@@ -44,7 +59,9 @@ class ConversationList(BaseModel):
 class AnalysisCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    question: str = Field(min_length=1, max_length=2_000)
+    question: Annotated[StorableText, AfterValidator(_not_blank)] = Field(
+        min_length=1, max_length=2_000
+    )
 
 
 class RunSummary(BaseModel):
@@ -61,13 +78,6 @@ class RunSummary(BaseModel):
 
 class ConversationDetail(ConversationSummary):
     runs: list[RunSummary]
-
-
-class RunList(BaseModel):
-    items: list[RunSummary]
-    total: int
-    limit: int
-    offset: int
 
 
 class HistoryItem(RunSummary):

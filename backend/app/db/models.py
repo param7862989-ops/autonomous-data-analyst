@@ -22,7 +22,8 @@ from sqlalchemy import (
     false,
     text,
 )
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, column_property, mapped_column, relationship
 
 from app.db.base import Base, Timestamps, UUIDPrimaryKey, utcnow
 
@@ -152,7 +153,9 @@ class AnalysisRun(UUIDPrimaryKey, Timestamps, Base):
     error_message: Mapped[str | None] = mapped_column(Text)
     model: Mapped[str | None] = mapped_column(String(100))
     # AgentOutcome: plan, answer, results, charts, grounding report and token usage.
-    outcome: Mapped[dict[str, Any] | None]
+    # It holds every result table, so lists leave it out and read answer_summary instead.
+    outcome: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    answer_summary: Mapped[str | None] = column_property(outcome["answer"]["summary"].astext)
     started_at: Mapped[datetime | None]
     finished_at: Mapped[datetime | None]
 

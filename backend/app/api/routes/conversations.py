@@ -6,11 +6,12 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Query, Request, Response, status
+from sqlalchemy.orm import Session
 
 from app.api.deps import CurrentUser, DbSession, RateLimiterDep, SettingsDep
 from app.api.routes.analyses import run_summary
-from app.db.models import AnalysisRun, Conversation
-from app.errors import ServiceUnavailableError
+from app.db.models import Conversation
+from app.errors import RateLimitedError, ServiceUnavailableError
 from app.schemas.analyses import (
     AnalysisCreate,
     ConversationCreate,
@@ -38,8 +39,8 @@ def _summary(conversation: Conversation, dataset_name: str, run_count: int) -> C
     )
 
 
-def _detail(conversation: Conversation) -> ConversationDetail:
-    runs: list[AnalysisRun] = list(conversation.runs)
+def _detail(db: Session, conversation: Conversation) -> ConversationDetail:
+    runs = service.conversation_runs(db, conversation.id)
     return ConversationDetail(
         **_summary(conversation, conversation.dataset.name, len(runs)).model_dump(),
         runs=[run_summary(run) for run in runs],
@@ -58,7 +59,7 @@ def create_conversation(
     conversation = service.create_conversation(
         db, user=user, dataset_id=body.dataset_id, title=body.title
     )
-    return _detail(conversation)
+    return _detail(db, conversation)
 
 
 @router.get("", response_model=ConversationList, summary="List your conversations")
@@ -88,7 +89,7 @@ def list_conversations(
 def get_conversation(
     conversation_id: uuid.UUID, user: CurrentUser, db: DbSession
 ) -> ConversationDetail:
-    return _detail(service.get_conversation(db, user=user, conversation_id=conversation_id))
+    return _detail(db, service.get_conversation(db, user=user, conversation_id=conversation_id))
 
 
 @router.patch("/{conversation_id}", response_model=ConversationDetail, summary="Rename")
@@ -98,7 +99,7 @@ def rename_conversation(
     conversation = service.rename_conversation(
         db, user=user, conversation_id=conversation_id, title=body.title
     )
-    return _detail(conversation)
+    return _detail(db, conversation)
 
 
 @router.delete(
@@ -142,7 +143,24 @@ def start_analysis(
         limit=settings.analyses_per_user_per_hour,
         window_seconds=3600,
     )
-    run = service.start_run(db, user=user, conversation_id=conversation_id, question=body.question)
+    daily_limit = settings.analyses_per_day
+    if daily_limit:
+        try:
+            limiter.check("analysis:server", "all", limit=daily_limit, window_seconds=86_400)
+        except RateLimitedError as exc:
+            raise RateLimitedError(
+                "This server has reached its limit of analyses for today. Try again later.",
+                code="daily_limit_reached",
+                details=exc.details,
+            ) from exc
+    run = service.start_run(
+        db,
+        user=user,
+        conversation_id=conversation_id,
+        question=body.question,
+        max_active=settings.max_active_analyses_per_user,
+    )
+    limiter.record("analysis:server", "all", window_seconds=86_400)
     runner: AnalysisRunner = request.app.state.runner
     runner.submit(run.id)
     db.refresh(run)

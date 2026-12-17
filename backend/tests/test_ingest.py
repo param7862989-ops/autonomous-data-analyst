@@ -11,7 +11,6 @@ from app.datasets.ingest import (
     DatasetFileError,
     IngestLimits,
     detect_format,
-    list_sheets,
     parse_upload,
     read_csv,
     read_xlsx,
@@ -159,7 +158,6 @@ def test_xlsx_single_sheet_with_native_types() -> None:
 
 def test_xlsx_multiple_sheets_require_selection() -> None:
     data = xlsx_bytes({"Q1": [["a"], [1]], "Q2": [["a"], [2]]})
-    assert list_sheets(data, LIMITS) == ["Q1", "Q2"]
     with pytest.raises(DatasetFileError) as excinfo:
         read_xlsx(data, None, LIMITS)
     assert error_code(excinfo) == "sheet_required"
