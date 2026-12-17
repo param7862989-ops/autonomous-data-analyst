@@ -214,6 +214,11 @@ export function RunCard({
                   Cancel
                 </Button>
               </div>
+              {cancel.isError ? (
+                <p role="alert" className="mb-3 text-sm text-danger">
+                  Couldn&apos;t cancel: {cancel.error.message}
+                </p>
+              ) : null}
               {query.isError ? (
                 <p role="status" className="mb-3 text-sm text-slate">
                   Can&apos;t get updates right now. Reconnecting…
