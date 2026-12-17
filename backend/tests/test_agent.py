@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import threading
+import time
+from collections.abc import Callable, Iterator
 from typing import Any
 
 import pytest
@@ -426,6 +429,141 @@ def test_deadline_moves_to_answer(sales_engine: AnalyticsEngine, sales_metadata:
     assert outcome.stop_reason == "deadline"
     assert outcome.iterations == 2
     assert outcome.status == "completed"
+
+
+def test_no_second_answer_after_the_deadline(
+    sales_engine: AnalyticsEngine, sales_metadata: Any
+) -> None:
+    now = {"t": 0.0}
+
+    def slow_bad_answer(call: Call) -> Any:
+        now["t"] += 200.0
+        return grounded_answer(summary="Revenue fell by $987,654.", chart_ids=[])
+
+    harness = Harness(
+        sales_engine,
+        sales_metadata,
+        turns=[tool_turn(("execute_analysis", Q3_COMPARISON)), done_turn()],
+        answers=[slow_bad_answer, slow_bad_answer],
+        limits=AgentLimits(deadline_seconds=150),
+        clock=lambda: now["t"],
+    )
+    outcome = harness.agent.run("Why did revenue decrease in Q3?")
+    assert len(harness.answers) == 1  # the second one was never asked for
+    assert outcome.status == "completed"
+    assert outcome.grounding is not None
+    assert outcome.grounding.unverified_numbers == ["$987,654"]
+
+
+def test_a_failed_second_answer_keeps_the_first(
+    sales_engine: AnalyticsEngine, sales_metadata: Any
+) -> None:
+    harness = Harness(
+        sales_engine,
+        sales_metadata,
+        turns=[tool_turn(("execute_analysis", Q3_COMPARISON)), done_turn()],
+        answers=[
+            grounded_answer(summary="Revenue fell by $987,654.", chart_ids=[]),
+            LLMTimeoutError("The language model took too long to respond."),
+        ],
+    )
+    outcome = harness.agent.run("Why did revenue decrease in Q3?")
+    assert outcome.status == "completed"
+    assert outcome.answer is not None
+    assert outcome.answer.summary == "Revenue fell by $987,654."
+    assert outcome.grounding is not None
+    assert not outcome.grounding.passed
+
+
+def test_tools_stop_when_the_time_is_up(sales_engine: AnalyticsEngine, sales_metadata: Any) -> None:
+    now = {"t": 0.0}
+
+    def slow_turn(call: Call) -> Any:
+        now["t"] += 200.0
+        return tool_turn(("execute_analysis", Q3_COMPARISON))
+
+    harness = Harness(
+        sales_engine,
+        sales_metadata,
+        turns=[slow_turn],
+        answers=[grounded_answer(findings=[], chart_ids=[])],
+        limits=AgentLimits(deadline_seconds=150),
+        clock=lambda: now["t"],
+    )
+    outcome = harness.agent.run("Why did revenue decrease in Q3?")
+    assert outcome.stop_reason == "deadline"
+    assert outcome.results == []
+
+
+@pytest.fixture
+def stuck() -> Iterator[Callable[[Call], Any]]:
+    """A model call that never replies by itself (released when the test ends)."""
+    release = threading.Event()
+
+    def call(_: Call) -> Any:
+        release.wait(30)
+        return done_turn()
+
+    yield call
+    release.set()
+
+
+def test_a_stuck_model_call_cannot_outlast_the_deadline(
+    sales_engine: AnalyticsEngine, sales_metadata: Any, stuck: Any
+) -> None:
+    harness = Harness(
+        sales_engine,
+        sales_metadata,
+        turns=[tool_turn(("execute_analysis", Q3_COMPARISON)), stuck],
+        answers=[grounded_answer(chart_ids=[])],
+        limits=AgentLimits(deadline_seconds=1.0),
+    )
+    started = time.monotonic()
+    outcome = harness.agent.run("Why did revenue decrease in Q3?")
+    assert time.monotonic() - started < 5
+    assert outcome.stop_reason == "deadline"
+    assert outcome.status == "completed"  # answered from the result it already had
+    assert len(outcome.results) == 1
+    assert all(event.status != "running" for event in harness.final_states().values())
+
+
+def test_a_stuck_answer_fails_the_run_in_time(
+    sales_engine: AnalyticsEngine, sales_metadata: Any, stuck: Any
+) -> None:
+    harness = Harness(
+        sales_engine,
+        sales_metadata,
+        turns=[done_turn()],
+        answers=[stuck],
+        limits=AgentLimits(deadline_seconds=1.0),
+    )
+    started = time.monotonic()
+    outcome = harness.agent.run("Why did revenue decrease in Q3?")
+    assert time.monotonic() - started < 5
+    assert outcome.status == "failed"
+    assert outcome.error_code == "llm_timeout"
+
+
+def test_cancelling_does_not_wait_for_the_model(
+    sales_engine: AnalyticsEngine, sales_metadata: Any, stuck: Any
+) -> None:
+    state = {"cancel": False}
+
+    def cancelled_while_thinking(call: Call) -> Any:
+        state["cancel"] = True
+        return stuck(call)
+
+    harness = Harness(
+        sales_engine,
+        sales_metadata,
+        turns=[cancelled_while_thinking],
+        should_cancel=lambda: state["cancel"],
+    )
+    started = time.monotonic()
+    outcome = harness.agent.run("Why did revenue decrease in Q3?")
+    assert time.monotonic() - started < 5
+    assert outcome.status == "cancelled"
+    assert all(event.status != "running" for event in harness.final_states().values())
 
 
 def test_follow_up_history_reaches_the_model(

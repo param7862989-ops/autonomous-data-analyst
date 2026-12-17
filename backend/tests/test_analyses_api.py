@@ -17,6 +17,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, event, select, update
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app.agent.llm.base import LLMTimeoutError
@@ -24,7 +25,9 @@ from app.agent.llm.fake import FakeProvider
 from app.db.models import AnalysisEvent, AnalysisRun, Conversation, User
 from app.errors import ConflictError
 from app.main import create_app
+from app.services import runner as runner_module
 from app.services.conversations import start_run
+from app.services.runner import CancelChecker
 from tests.conftest import CSRF_HEADERS, make_settings, new_client, register
 from tests.factories import SAMPLE_SALES
 from tests.scripted import QUESTION, HoldingExecutor, InlineExecutor, sales_provider
@@ -376,3 +379,41 @@ def test_analysis_rate_limit(db_engine: Engine, tmp_path: Path) -> None:
             f"/api/conversations/{conversation_id}/analyses", json={"question": "Again?"}
         )
     assert response.status_code == 429
+
+
+def _fail_saving(app: FastAPI, times: int) -> list[str]:
+    """Make the next ``times`` attempts to save a finished run fail like a lost connection."""
+    failures: list[str] = []
+
+    def lose_connection(
+        conn: Any, cursor: Any, statement: str, params: Any, context: Any, many: bool
+    ) -> None:
+        saving = statement.startswith("UPDATE analysis_runs") and "finished_at" in statement
+        if saving and len(failures) < times:
+            failures.append(statement)
+            raise OperationalError(statement, {}, Exception("server closed the connection"))
+
+    event.listen(app.state.session_factory.kw["bind"], "before_cursor_execute", lose_connection)
+    return failures
+
+
+def test_a_finished_analysis_survives_a_short_database_outage(
+    client: TestClient, analysis_app: FastAPI, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(runner_module, "_SAVE_RETRY_DELAYS", (0, 0, 0))
+    register(client)
+    conversation_id = new_conversation(client, upload_sales(client))
+    failures = _fail_saving(analysis_app, times=3)
+    run_id = ask(client, conversation_id)["id"]
+    detail = client.get(f"/api/analyses/{run_id}").json()
+    assert len(failures) == 3
+    assert detail["status"] == "completed"
+    assert detail["outcome"]["answer"]["summary"]
+
+
+def test_a_failed_cancel_check_does_not_lose_the_analysis(db_engine: Engine) -> None:
+    def unreachable() -> Session:
+        raise OperationalError("SELECT", {}, Exception("connection refused"))
+
+    checker = CancelChecker(unreachable, uuid.uuid4())  # type: ignore[arg-type]
+    assert checker() is False
