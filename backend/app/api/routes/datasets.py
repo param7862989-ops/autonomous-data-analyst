@@ -77,6 +77,7 @@ def upload_dataset(
         user=user,
         settings=settings,
         storage=_storage(request),
+        ingestion_queue=request.app.state.ingestion_queue,
         ingestion_slots=request.app.state.ingestion_slots,
         filename=service.display_filename(file.filename),
         data=data,
