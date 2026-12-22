@@ -41,7 +41,7 @@ authorization later is a common source of data leaks).
 | 13 | Workspace, charts, history | Complete | `6e2d2be`, `a93a974` |
 | 14 | Evaluation | Complete | `c9fc191`, `f68a4b7` |
 | 15 | End-to-end tests | Complete | `42be2fd` |
-| 16 | Containers and deployment | Complete (public deployment pending) | `254abe3` |
+| 16 | Containers and deployment | Complete | `254abe3` |
 | 17 | Security review and documentation | Complete | `d0a718a` to `04e30d7` (10 commits) |
 | 18 | Repository verification and release readiness | Complete | 2026-10-20 commits (docs, Dependabot config) |
 | 19 | Gemini provider | Complete | 2026-11-16 commits (see Day 19) |
@@ -247,8 +247,8 @@ authorization later is a common source of data leaks).
   `X-Forwarded-For` trust (Deep, 30 min).
 - **Found while building it:** Next.js rewrites do not add `X-Forwarded-For`, so the production
   overlay puts Caddy in front.
-- **Acceptance:** images build and the stack passes a smoke test in CI (met). **Public
-  deployment: not done** (needs a server, a domain and a key).
+- **Acceptance:** images build and the stack passes a smoke test in CI (met). Public
+  deployment: live on Vercel, Render and Neon since 2026-12-22 (met).
 - **Checkpoint questions:**
   1. Why does the backend container run exactly one Uvicorn worker?
   2. Why is trusting `X-Forwarded-For` from `*` safe in the production overlay but not in the

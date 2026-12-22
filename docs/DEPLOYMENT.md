@@ -1,9 +1,9 @@
 # Deployment
 
-> **Status: not deployed.** The images, Compose files and the smoke test below are verified in
-> CI (the `docker` job builds both images, starts the stack and exercises it), but no public
-> deployment has been made, because that needs a server/account and a domain. Nothing here
-> claims otherwise.
+> **Status: the free demo is live** at <https://autonomous-data-analyst-orcin.vercel.app> (Vercel, Render
+> and Neon). It passed the smoke test on 2026-12-22, including a question answered by
+> `gemini-3.5-flash-lite`. The images and the base Compose file are verified in CI; the VM,
+> Railway and Hugging Face routes have not been deployed publicly.
 
 ## Architecture in production
 
@@ -68,8 +68,10 @@ Steps:
 2. **Render**: *New*, *Blueprint*, pick this repository. Fill in `DATABASE_URL` (Neon's string),
    `GEMINI_API_KEY`, and `ALLOWED_ORIGINS` (`https://example.com` for now). Once it is live, note
    its `https://....onrender.com` address.
-3. **Vercel**: *Add New*, *Project*, the same repository. Set *Root Directory* to `frontend` and
-   add the environment variable `BACKEND_INTERNAL_URL` with the Render address. Deploy, then note
+3. **Vercel**: *Add New*, *Project*, the same repository. Set *Root Directory* to `frontend`,
+   ignore the suggested multi-service `vercel.json` (the API needs one long-running process),
+   override the *Build Command* with `next build` (the default also prepares the Docker
+   server), and add the environment variable `BACKEND_INTERNAL_URL` with the Render address. Deploy, then note
    the production address. The variable is read at build time: redeploy after changing it.
 4. **Render** again: set `ALLOWED_ORIGINS` to the Vercel address, without a trailing slash. Until
    then, signing up is refused.

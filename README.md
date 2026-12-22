@@ -6,6 +6,11 @@ real computations on your data with validated tools, draws charts from the compu
 and answers with evidence. Every figure in the answer is checked against the numbers it
 computed.
 
+**[Live demo](https://autonomous-data-analyst-orcin.vercel.app)**: sign up with any email address (nothing is sent to it)
+and upload a CSV, such as [the sample dataset](data/samples/sales.csv). It runs on free hosting:
+after a quiet spell the first visit can take about two minutes to wake up, and an answer about a
+minute. Please don't upload private data.
+
 ![An answer with highlighted, verified figures](docs/images/analysis-answer.png)
 
 ## What it does
@@ -150,9 +155,12 @@ table, now fixed) and one hypothesis the data contradicts. See [docs/EVALUATION.
 
 ## Deployment
 
+The [live demo](https://autonomous-data-analyst-orcin.vercel.app) runs on free plans: the website on
+Vercel, the API on Render and the database on Neon.
+
 A production Compose overlay adds Caddy for automatic TLS on one small VM; Railway, or one
-container on Hugging Face Spaces, are alternatives. All of them cost money. Images build and the
-stack is smoke-tested in CI, but **no public deployment exists yet**. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md), including which services cost money.
+container on Hugging Face Spaces, are alternatives; those cost money. Images build and the
+stack is smoke-tested in CI. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md), including which services cost money.
 
 ## Security
 
@@ -170,7 +178,7 @@ CI actions and a runtime dependency audit.
 | Agent workflow, tools, sandbox, charts, grounding | Working and tested with a scripted model |
 | Answer quality with a real model | Three runs of 18 synthetic cases with `gemini-3.5-flash-lite`, reviewed by hand; `gemini-3.8-flash` **not yet measured** |
 | Containers | Built and smoke-tested in CI |
-| Public deployment | **Not done**: needs a server and domain |
+| Public deployment | [Live demo](https://autonomous-data-analyst-orcin.vercel.app) on free hosting; passed the smoke test on 2026-12-22 |
 
 Known limitations are listed honestly in
 [docs/KNOWN_LIMITATIONS.md](docs/KNOWN_LIMITATIONS.md). Build history and learning checkpoints:

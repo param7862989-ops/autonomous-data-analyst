@@ -13,8 +13,8 @@ says why, and what would change it.
   overloaded; the provider then falls back to `GEMINI_FALLBACK_MODEL` for the rest of the run,
   which answers faster but less thoroughly. If `LLM_MODEL` is the fallback model there is no
   fallback: an overload that outlasts the retries fails the question (1 of 9 in the last check).
-- **Not deployed.** Images and Compose are built and smoke-tested in CI, but no public
-  deployment exists. See [DEPLOYMENT.md](DEPLOYMENT.md).
+- **The live demo is on free hosting.** It sleeps when idle, runs on 0.1 CPU, accepts files up to
+  4 MB and has been checked by a smoke test, not under load. See [DEPLOYMENT.md](DEPLOYMENT.md).
 - **Containers are tested on one machine at a time.** CI builds and smoke-tests the stack on
   x86-64 Linux; it has also been run on Apple Silicon with Docker Desktop. The production
   overlay has never faced the internet or a publicly trusted certificate.
