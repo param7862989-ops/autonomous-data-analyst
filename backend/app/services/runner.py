@@ -33,6 +33,7 @@ from app.agent.tools import ToolExecutor
 from app.analytics.engine import EngineLimits
 from app.analytics.isolation import IsolatedEngine
 from app.config import Settings
+from app.datasets.service import restore_file
 from app.datasets.storage import DatasetStorage
 from app.db.base import utcnow
 from app.db.models import AnalysisEvent, AnalysisRun, Conversation, Dataset
@@ -218,6 +219,7 @@ class AnalysisRunner:
             )
             profile = dataset.profile
             storage_key = dataset.storage_key
+            restore_file(db, self._storage, dataset)
 
         try:
             provider = self._provider_factory()

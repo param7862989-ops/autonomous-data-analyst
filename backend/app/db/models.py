@@ -1,7 +1,7 @@
 """ORM models for application metadata.
 
-Uploaded analytical data is *not* stored here: datasets are Parquet files in private storage and
-only their metadata and profile live in PostgreSQL.
+Datasets are Parquet files in private storage; PostgreSQL holds their metadata and profile, and a
+copy of the file only when ``STORE_FILES_IN_DATABASE`` is on.
 """
 
 from __future__ import annotations
@@ -92,6 +92,17 @@ class Dataset(UUIDPrimaryKey, Timestamps, Base):
     conversations: Mapped[list[Conversation]] = relationship(
         back_populates="dataset", cascade="all, delete-orphan", passive_deletes=True
     )
+
+
+class DatasetFile(Base):
+    """A copy of a dataset's Parquet file, kept only when ``STORE_FILES_IN_DATABASE`` is on."""
+
+    __tablename__ = "dataset_files"
+
+    dataset_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("datasets.id", ondelete="CASCADE"), primary_key=True
+    )
+    content: Mapped[bytes]
 
 
 class Conversation(UUIDPrimaryKey, Timestamps, Base):

@@ -7,6 +7,7 @@ cancellation and restart recovery.
 
 from __future__ import annotations
 
+import shutil
 import uuid
 from collections.abc import Iterator
 from pathlib import Path
@@ -135,6 +136,19 @@ def test_full_analysis_flow(client: TestClient, spy: ProviderSpy) -> None:
     assert conversation["title"] == QUESTION
     assert [r["id"] for r in conversation["runs"]] == [queued["id"]]
     assert conversation["run_count"] == 1
+
+
+def test_an_analysis_restores_a_lost_dataset_file(
+    db_engine: Engine, tmp_path: Path, spy: ProviderSpy
+) -> None:
+    settings = make_settings(tmp_path, store_files_in_database=True)
+    app = create_app(settings, provider_factory=spy, run_executor=InlineExecutor())
+    with TestClient(app, headers=CSRF_HEADERS) as client:
+        register(client)
+        conversation_id = new_conversation(client, upload_sales(client))
+        shutil.rmtree(settings.storage_dir)
+        run = ask(client, conversation_id)
+        assert client.get(f"/api/analyses/{run['id']}").json()["status"] == "completed"
 
 
 def test_follow_up_uses_earlier_turns_of_the_same_conversation_only(

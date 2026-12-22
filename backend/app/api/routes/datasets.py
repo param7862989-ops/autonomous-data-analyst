@@ -130,7 +130,7 @@ def preview_dataset(
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> DatasetPreview:
     dataset = service.get_dataset(db, user=user, dataset_id=dataset_id)
-    columns, rows = service.preview(_storage(request), dataset, offset=offset, limit=limit)
+    columns, rows = service.preview(db, _storage(request), dataset, offset=offset, limit=limit)
     return DatasetPreview(
         columns=columns, rows=rows, offset=offset, limit=limit, total_rows=dataset.row_count
     )

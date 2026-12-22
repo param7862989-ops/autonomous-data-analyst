@@ -1,13 +1,14 @@
 # Data model
 
 Application metadata lives in **PostgreSQL**; uploaded data lives in **private file storage**
-as one Parquet file per dataset. The analytical engine (DuckDB) only ever sees one dataset file
+as one Parquet file per dataset (plus a copy in `dataset_files` when `STORE_FILES_IN_DATABASE`
+is on, for hosts without a lasting disk). The analytical engine (DuckDB) only ever sees one dataset file
 at a time and never connects to PostgreSQL.
 
 The schema is created and changed only by Alembic migrations in
 [`backend/migrations/versions`](../backend/migrations/versions): `0001` users and sessions,
 `0002` datasets, `0003` conversations, analysis runs and events, `0004` at most one active
-run per conversation (see below). Tests migrate an empty database
+run per conversation (see below), `0005` optional copies of dataset files. Tests migrate an empty database
 from scratch, round-trip downgrade/upgrade, and fail if the models and migrations disagree.
 
 ```mermaid

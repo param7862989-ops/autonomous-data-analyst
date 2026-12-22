@@ -21,7 +21,7 @@ from app.datasets.inference import ColumnNote, infer_table
 from app.datasets.ingest import IngestLimits, parse_upload
 from app.datasets.profiling import build_profile
 from app.datasets.storage import DatasetStorage
-from app.db.models import Dataset, User
+from app.db.models import Dataset, DatasetFile, User
 from app.errors import ConflictError, NotFoundError, ServiceUnavailableError
 from app.jsonsafe import JsonScalar, rows_to_json
 
@@ -104,6 +104,9 @@ def create_dataset(
     )
     db.add(dataset)
     try:
+        if settings.store_files_in_database:
+            db.flush()  # the dataset row first: the copy references it
+            db.add(DatasetFile(dataset_id=dataset_id, content=storage.read_bytes(key)))
         db.commit()
     except Exception:
         db.rollback()
@@ -159,9 +162,19 @@ def delete_dataset(
         logger.exception("Failed to delete dataset file; it is now orphaned")
 
 
+def restore_file(db: Session, storage: DatasetStorage, dataset: Dataset) -> None:
+    """Bring back a dataset file the host's disk lost, if the database has a copy."""
+    if storage.exists(dataset.storage_key):
+        return
+    content = db.scalar(select(DatasetFile.content).where(DatasetFile.dataset_id == dataset.id))
+    if content is not None:
+        storage.write_bytes(dataset.storage_key, content)
+
+
 def preview(
-    storage: DatasetStorage, dataset: Dataset, *, offset: int, limit: int
+    db: Session, storage: DatasetStorage, dataset: Dataset, *, offset: int, limit: int
 ) -> tuple[list[str], list[list[JsonScalar]]]:
+    restore_file(db, storage, dataset)
     table = storage.read_rows(dataset.storage_key, offset, limit)
     columns = [column["name"] for column in dataset.columns]
     rows = [tuple(record.values()) for record in table.select(columns).to_pylist()]

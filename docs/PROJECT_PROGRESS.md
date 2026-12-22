@@ -27,28 +27,28 @@ authorization later is a common source of data leaks).
 | Day | Topic | Status | Commits |
 |---|---|---|---|
 | 1 | Repository foundation | Complete | `e2a1e0a` |
-| 2 | Architecture and plan | Complete | `4d9774a` |
-| 3 | Backend foundation | Complete | `6812e79`, `5f012a0` |
-| 4 | Frontend foundation | Complete | `16b2fcb` |
-| 5 | Database and authentication | Complete | `5fa147a`, `b175be8` |
-| 6 | Continuous integration | Complete | `701dba2`, `a61370a` |
-| 7 | Dataset ingestion and profiling | Complete | `11d188d` |
-| 8 | Dataset UI | Complete | `3d8c090` |
-| 9 | Analytical engine and SQL safety | Complete | `6e29269` |
-| 10 | LLM integration | Complete | `cbf75ab` |
-| 11 | Autonomous agent | Complete | `940ed0d` |
-| 12 | Persistence and background runs | Complete | `1acacd7` |
-| 13 | Workspace, charts, history | Complete | `142140d`, `d65ca28` |
-| 14 | Evaluation | Complete | `4942053`, `0f399c0` |
-| 15 | End-to-end tests | Complete | `3c98238` |
-| 16 | Containers and deployment | Complete (public deployment pending) | `577b819` |
-| 17 | Security review and documentation | Complete | `b990155` to `5d088b4` (10 commits) |
+| 2 | Architecture and plan | Complete | `c67ded4` |
+| 3 | Backend foundation | Complete | `3f724bf`, `990a470` |
+| 4 | Frontend foundation | Complete | `7a7198e` |
+| 5 | Database and authentication | Complete | `0432763`, `deafdf9` |
+| 6 | Continuous integration | Complete | `cdd9747`, `3085fe0` |
+| 7 | Dataset ingestion and profiling | Complete | `25c2daf` |
+| 8 | Dataset UI | Complete | `534c9bd` |
+| 9 | Analytical engine and SQL safety | Complete | `2971b16` |
+| 10 | LLM integration | Complete | `cb012f3` |
+| 11 | Autonomous agent | Complete | `3c38661` |
+| 12 | Persistence and background runs | Complete | `f13b0b8` |
+| 13 | Workspace, charts, history | Complete | `6e2d2be`, `a93a974` |
+| 14 | Evaluation | Complete | `c9fc191`, `f68a4b7` |
+| 15 | End-to-end tests | Complete | `42be2fd` |
+| 16 | Containers and deployment | Complete (public deployment pending) | `254abe3` |
+| 17 | Security review and documentation | Complete | `d0a718a` to `04e30d7` (10 commits) |
 | 18 | Repository verification and release readiness | Complete | 2026-10-20 commits (docs, Dependabot config) |
 | 19 | Gemini provider | Complete | 2026-11-16 commits (see Day 19) |
 | 20 | Dark mode | Complete | 2026-11-16 commits (see Day 20) |
 | 21 | Live Gemini run and overload fallback | Complete | 2026-11-19 commits (see Day 21) |
 | 22 | Exporting results | Complete | 2026-11-19 commits (see Day 22) |
-| 23 | Live updates | Implemented — checkpoint pending | `1af5ad7` to `002da4d`, fixed by `607163a` |
+| 23 | Live updates | Implemented — checkpoint pending | `73fb68e` to `c3eb907`, fixed by `a7bd548` |
 | 24 | Product completion audit | Implemented — checkpoint pending | 2026-11-22 commits (see Day 24) |
 | 25 | Measuring answers honestly | Implemented — checkpoint pending | 2026-11-26 commits (see Day 25) |
 
@@ -384,7 +384,7 @@ authorization later is a common source of data leaks).
 - **Built:** `GET /api/analyses/{id}/events`, a per-process notifier, per-user stream and
   lifetime limits, and a polling fallback in the UI.
 - **Found afterwards:** each open stream held a pooled database connection, so about ten froze
-  the whole app (fixed in `607163a`).
+  the whole app (fixed in `a7bd548`).
 - **Verified:** stream tests for progress, ownership, sign-out, limits and connection release.
 - **Checkpoint questions:**
   1. Why does a FastAPI `yield` dependency live as long as a streaming response?

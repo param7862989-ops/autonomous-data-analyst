@@ -35,6 +35,46 @@ key. Without the edge, per-IP limits are therefore shared by every browser.
 The backend applies migrations (`alembic upgrade head`) on start and runs **one** Uvicorn worker
 per container; see [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md) for why and how to scale.
 
+## Free demo: Vercel, Render and Neon
+
+```mermaid
+flowchart LR
+    U[Browser] -- HTTPS --> V[Vercel<br/>website]
+    V -- /api/* rewrite --> R[Render free<br/>API, 512 MB, 0.1 CPU]
+    R --> N[(Neon free<br/>PostgreSQL and dataset copies)]
+```
+
+What to expect (measured locally in a container with Render's free limits and a scripted model):
+
+* The API **sleeps after 15 minutes** without visitors. Render takes about a minute to wake it
+  and the app about 45 seconds to start, so open the site a few minutes before showing it.
+* An analysis spends about 40 seconds on computation, plus the model's own time. With 0.5 CPU
+  it was about 3 seconds, so a paid Render instance is the fix if this matters.
+* Memory peaked at 403 MB with a 4 MB, 50,000-row file, which took 40 seconds to upload. Hence
+  the small limits in
+  [`render.yaml`](../render.yaml): 4 MB files, 50,000 rows, one analysis at a time.
+* Render's free disk is wiped on every sleep. `STORE_FILES_IN_DATABASE=true` keeps a copy of
+  each dataset file in Neon and restores it when needed.
+* The API is also reachable directly at its `onrender.com` address. Sign-in, ownership checks and
+  per-user limits apply there too.
+* Anyone can sign up. Use a Gemini key from a free-tier project, so a busy day exhausts the free
+  quota instead of creating a bill.
+
+Steps:
+
+1. **Neon**: create a project in **Singapore** and copy its connection string with **Connection
+   pooling off** (the host has no `-pooler`): the app sets a statement timeout that the pooled
+   address rejects.
+2. **Render**: *New*, *Blueprint*, pick this repository. Fill in `DATABASE_URL` (Neon's string),
+   `GEMINI_API_KEY`, and `ALLOWED_ORIGINS` (`https://example.com` for now). Once it is live, note
+   its `https://....onrender.com` address.
+3. **Vercel**: *Add New*, *Project*, the same repository. Set *Root Directory* to `frontend` and
+   add the environment variable `BACKEND_INTERNAL_URL` with the Render address. Deploy, then note
+   the production address. The variable is read at build time: redeploy after changing it.
+4. **Render** again: set `ALLOWED_ORIGINS` to the Vercel address, without a trailing slash. Until
+   then, signing up is refused.
+5. **Check it**: `./scripts/smoke_test.sh https://<project>.vercel.app`
+
 ## Recommended low-cost path: one small VM
 
 The stack needs persistent disk (PostgreSQL and uploaded datasets) and long-running background
@@ -213,7 +253,7 @@ every push to `main`; the backend runs its database migrations on start.
 | Hugging Face Spaces (above) | Paid demo | One container, 2 vCPUs and 16 GB; data resets on restart; sleeps after 48 h idle |
 | Railway (above) | Paid demo | No server to manage; about $5 a month; data persists; root-owned volume needs `RAILWAY_RUN_UID=0` |
 | Render / Fly.io | Workable | The same two images plus managed PostgreSQL; the backend needs a **persistent volume** for `/data/storage` (a paid add-on on these platforms) and must stay a single instance |
-| Vercel (frontend) + VM (backend) | Not recommended | Next.js rewrites would cross sites; the frontend must be built with the backend's public URL, and per-IP rate limits would see Vercel's addresses |
+| Vercel + Render + Neon (above) | Free demo | Slow (0.1 CPU) and asleep after 15 idle minutes; all visitors share the per-IP rate limits |
 
 ## Costs that can be incurred
 

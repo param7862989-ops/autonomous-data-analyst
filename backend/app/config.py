@@ -64,6 +64,9 @@ class Settings(BaseSettings):
 
     # --- Storage -------------------------------------------------------------------------
     storage_dir: Path = Path("storage")
+    # Also keep each dataset file in PostgreSQL and restore it when the local copy is gone: for
+    # hosts whose disk is wiped on restart (Render's free plan).
+    store_files_in_database: bool = False
 
     # --- Requests and uploads ------------------------------------------------------------
     # Hard cap on any non-upload request body (JSON).

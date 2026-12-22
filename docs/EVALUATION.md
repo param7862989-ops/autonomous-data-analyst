@@ -114,7 +114,7 @@ Found by running it live: retrying the overloaded main model three times (about 
 with no computations. The main model is no longer retried on 429/503/504 when a fallback is
 configured.
 
-### Agent mode: full suite, 2026-11-22 (commit `185f003`)
+### Agent mode: full suite, 2026-11-22 (commit `04c05c5`)
 
 All 18 cases completed. `gemini-3.8-flash` was requested but returned 503/504 in every case, so
 **every final answer was written by `gemini-3.5-flash-lite`**. These figures describe the
@@ -156,7 +156,7 @@ causes, names containing digits are no longer read as figures, the Q3 case requi
 causes, and `charts_consistent` skips answers without charts. Scores from later runs are
 therefore not directly comparable with this table.
 
-### Re-run of `sales-q3-decline`, 2026-11-22 (commit `d3a483f`, `gemini-3.5-flash-lite`)
+### Re-run of `sales-q3-decline`, 2026-11-22 (commit `778886e`, `gemini-3.5-flash-lite`)
 
 One run, to check the first prompt fix. The false seasonal cause was gone and both planted causes
 were named, but the fix made three things worse:
@@ -172,7 +172,7 @@ because ratios were rounded twice (fixed; grounding tolerates differences that s
 prompt now fixes the default comparison period and asks for a few breakdowns in one turn, then a chart.
 A single run cannot show that a prompt works, so the next check ran three times.
 
-### Q3 chain, three runs, 2026-11-22 (commit `f53c40b`, `gemini-3.5-flash-lite`)
+### Q3 chain, three runs, 2026-11-22 (commit `f2bd90c`, `gemini-3.5-flash-lite`)
 
 Each run asked `sales-q3-decline` and its two follow-ups. Scores are as reported at that commit.
 
@@ -198,7 +198,7 @@ Each run asked `sales-q3-decline` and its two follow-ups. Scores are as reported
   now accepts both forms, so later `computed_correctly` scores can be higher for that reason
   alone.
 
-### Agent mode: full suite, 2026-11-22 (commit `800df7b`, `gemini-3.5-flash-lite`)
+### Agent mode: full suite, 2026-11-22 (commit `a826257`, `gemini-3.5-flash-lite`)
 
 `gemini-3.5-flash-lite` was configured as the main model and answered all 18 cases.
 
@@ -250,7 +250,7 @@ Changed afterwards (measured in the next run):
 - The prompt asks for hypotheses worded as possibilities, and for seasonality to be checked
   against the same period a year earlier first.
 
-### Agent mode: full suite, 2026-11-26 (commit `b090539`, `gemini-3.5-flash-lite`)
+### Agent mode: full suite, 2026-11-26 (commit `574ab62`, `gemini-3.5-flash-lite`)
 
 The first run with figures checked at the precision written and with `change_drivers`.
 

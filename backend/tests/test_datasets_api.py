@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import shutil
 import uuid
 from pathlib import Path
 
@@ -7,7 +8,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from app.db.models import Dataset, User
+from app.db.models import Dataset, DatasetFile, User
 from app.main import create_app
 from tests.conftest import CSRF_HEADERS, make_settings, new_client, register
 from tests.factories import SAMPLE_SALES, xlsx_bytes
@@ -82,6 +83,28 @@ def test_list_get_preview_delete(db_client: TestClient, settings_storage: Path) 
     assert db_client.delete(f"/api/datasets/{first['id']}").status_code == 204
     assert db_client.get(f"/api/datasets/{first['id']}").status_code == 404
     assert len(list(settings_storage.rglob("*.parquet"))) == 1
+
+
+def test_a_lost_file_is_restored_from_the_database(db_engine: Engine, tmp_path: Path) -> None:
+    settings = make_settings(tmp_path, store_files_in_database=True)
+    with TestClient(create_app(settings), headers=CSRF_HEADERS) as client:
+        register(client)
+        dataset_id = upload(client)["body"]["id"]
+        before = client.get(f"/api/datasets/{dataset_id}/preview").json()
+        shutil.rmtree(settings.storage_dir)
+        assert client.get(f"/api/datasets/{dataset_id}/preview").json() == before
+        assert client.delete(f"/api/datasets/{dataset_id}").status_code == 204
+    with Session(db_engine) as db:
+        assert db.scalars(select(DatasetFile.dataset_id)).all() == []
+
+
+def test_files_stay_out_of_the_database_by_default(
+    db_client: TestClient, db_engine: Engine
+) -> None:
+    register(db_client)
+    assert upload(db_client)["status"] == 201
+    with Session(db_engine) as db:
+        assert db.scalars(select(DatasetFile.dataset_id)).all() == []
 
 
 def test_xlsx_sheet_selection_flow(db_client: TestClient) -> None:
